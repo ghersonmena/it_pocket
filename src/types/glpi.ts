@@ -85,6 +85,25 @@ export interface GLPIProject {
 }
 
 // Cabecera de un proyecto nuevo (fechas en formato del input datetime-local: "YYYY-MM-DDTHH:MM")
+// Bloque "Sistema" de las tareas de proyecto (plugin Campos adicionales): qué software y
+// módulo toca la tarea y quién la pidió. IDs 0 = sin valor.
+export interface TaskSystemFields {
+  key: string;          // Clave de Tarea de Proyecto (ej. CC-00)
+  softwareId: number;
+  softwareName: string;
+  module: string;
+  requesterId: number;
+  requesterName: string;
+}
+
+export const EMPTY_TASK_SYSTEM: TaskSystemFields = { key: '', softwareId: 0, softwareName: '', module: '', requesterId: 0, requesterName: '' };
+
+// Software del proyecto (bloque "Sistema en Proyecto" del plugin). id 0 = sin software
+export interface SoftwareRef {
+  id: number;
+  name: string;
+}
+
 export interface ProjectHeaderForm {
   name: string;
   priority: number;
@@ -95,6 +114,7 @@ export interface ProjectHeaderForm {
   real_start_date: string;
   content: string;
   members: number[];        // usuarios integrantes (equipo del proyecto)
+  software: SoftwareRef;    // bloque "Sistema en Proyecto" (plugin Campos adicionales)
 }
 
 export interface ProjectCatalogOption {

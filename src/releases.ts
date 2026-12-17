@@ -8,6 +8,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.7',
+    date: '2026-12-17',
+    notes: [
+      'Proyectos: el software del proyecto aparece en su tarjeta y se cambia tocándolo; también se elige al crear un proyecto',
+      'Tareas: nuevo bloque Sistema con Clave de tarea, Software, Módulo y Usuario que solicita (incluye usuarios inactivos), en el detalle, al editar y al crear la tarea',
+      'Las tareas nuevas toman el software de su tarea padre o del proyecto, y el árbol muestra el software y módulo de cada tarea'
+    ]
+  },
+  {
     version: '1.9.6',
     date: '2026-12-17',
     notes: [

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Search, X, Check, RefreshCw } from 'lucide-react';
 
@@ -14,7 +14,14 @@ interface SearchSelectProps {
   loading?: boolean;
   disabled?: boolean;
   placeholder?: string;   // texto cuando no hay valor (por defecto "Sin asignar")
-  onChange: (id: number) => void;
+  onChange: (id: number, label: string) => void;
+  // Catálogos enormes (software del inventario): las opciones se buscan en el servidor con lo
+  // que se escribe, en lugar de venir en options
+  onSearch?: (text: string) => Promise<SelectOption[]>;
+  // Texto del valor elegido cuando no está entre las opciones cargadas (búsqueda en servidor)
+  selectedLabel?: string;
+  // Botón propio para abrir el selector, en lugar del campo de formulario
+  trigger?: (open: () => void) => React.ReactNode;
 }
 
 // Etiquetas jerárquicas de GLPI ("Oficina Central > Planta Alta > ... > Posición 4"): el camino
@@ -40,23 +47,49 @@ const normalize = (value: string) =>
   value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 // Campo de selección con buscador para desplegables de GLPI (ubicaciones, usuarios, fabricantes...)
-export const SearchSelect: React.FC<SearchSelectProps> = ({ label, value, options, loading, disabled, placeholder = 'Sin asignar', onChange }) => {
+export const SearchSelect: React.FC<SearchSelectProps> = ({
+  label, value, options, loading, disabled, placeholder = 'Sin asignar', onChange, onSearch, selectedLabel, trigger
+}) => {
   const [open, setOpen] = useState<boolean>(false);
   const [search, setSearch] = useState<string>('');
+  const [remote, setRemote] = useState<SelectOption[]>([]);
+  const [remoteLoading, setRemoteLoading] = useState<boolean>(false);
+  const [remoteError, setRemoteError] = useState<string>('');
 
-  const selected = options.find(o => o.id === value);
+  // Búsqueda en el servidor: espera a que se deje de escribir. La función va en una ref para
+  // que un onSearch nuevo en cada render no repita la búsqueda
+  const searchRef = useRef(onSearch);
+  useEffect(() => { searchRef.current = onSearch; });
+  const remoteMode = !!onSearch;
+  useEffect(() => {
+    if (!open || !remoteMode || !searchRef.current) return;
+    let cancelled = false;
+    setRemoteLoading(true);
+    const timer = window.setTimeout(() => {
+      searchRef.current!(search)
+        .then(list => { if (!cancelled) { setRemote(list); setRemoteError(''); } })
+        .catch(err => { if (!cancelled) setRemoteError(err?.message || 'No se pudo buscar.'); })
+        .finally(() => { if (!cancelled) setRemoteLoading(false); });
+    }, search ? 300 : 0);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [open, search, remoteMode]);
+
+  const source = onSearch ? remote : options;
+  const selected = source.find(o => o.id === value) || options.find(o => o.id === value)
+    || (value && selectedLabel ? { id: value, label: selectedLabel } : undefined);
   const query = normalize(search.trim());
-  const filtered = query ? options.filter(o => normalize(o.label).includes(query)) : options;
+  const filtered = onSearch || !query ? source : source.filter(o => normalize(o.label).includes(query));
+  const busy = onSearch ? remoteLoading : loading;
 
-  const choose = (id: number) => {
-    onChange(id);
+  const choose = (option: SelectOption) => {
+    onChange(option.id, option.id ? option.label : '');
     setOpen(false);
     setSearch('');
   };
 
   return (
     <>
-      <button
+      {trigger ? trigger(() => setOpen(true)) : <button
         type="button"
         disabled={disabled}
         onClick={() => setOpen(true)}
@@ -74,7 +107,7 @@ export const SearchSelect: React.FC<SearchSelectProps> = ({ label, value, option
             : <span style={{ color: 'var(--text-muted)' }}>{value ? `#${value}` : placeholder}</span>}
         </span>
         {loading ? <RefreshCw size={14} className="spin" /> : <ChevronDown size={16} color="var(--text-muted)" />}
-      </button>
+      </button>}
 
       {open && createPortal(
         <div
@@ -120,10 +153,12 @@ export const SearchSelect: React.FC<SearchSelectProps> = ({ label, value, option
             </div>
 
             <div style={{ flex: 1, overflowY: 'auto', padding: '0 8px 12px' }}>
-              {loading ? (
+              {busy ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  <RefreshCw size={14} className="spin" /> Cargando opciones de GLPI...
+                  <RefreshCw size={14} className="spin" /> {onSearch && search ? 'Buscando en GLPI...' : 'Cargando opciones de GLPI...'}
                 </div>
+              ) : remoteError ? (
+                <div style={{ padding: '12px', fontSize: '0.8rem', fontWeight: 600, color: '#dc2626' }}>{remoteError}</div>
               ) : (
                 [{ id: 0, label: 'Sin asignar' }, ...filtered].map(option => {
                   const isSelected = option.id === value;
@@ -131,7 +166,7 @@ export const SearchSelect: React.FC<SearchSelectProps> = ({ label, value, option
                     <button
                       key={option.id}
                       type="button"
-                      onClick={() => choose(option.id)}
+                      onClick={() => choose(option)}
                       style={{
                         width: '100%', display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 10px',
                         border: 'none', borderRadius: '12px', textAlign: 'left', cursor: 'pointer',
@@ -148,8 +183,11 @@ export const SearchSelect: React.FC<SearchSelectProps> = ({ label, value, option
                   );
                 })
               )}
-              {!loading && query && filtered.length === 0 && (
+              {!busy && !remoteError && query && filtered.length === 0 && (
                 <div style={{ padding: '12px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>Sin coincidencias.</div>
+              )}
+              {onSearch && !busy && !remoteError && !query && filtered.length >= 50 && (
+                <div style={{ padding: '12px', fontSize: '0.76rem', color: 'var(--text-muted)' }}>Escribe para buscar entre todo el catálogo.</div>
               )}
             </div>
           </div>

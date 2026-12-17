@@ -1,4 +1,4 @@
-import type { GLPIAuthConfig, GLPISession, GLPITicket, GLPIFollowup, GLPIUserSessionInfo, GLPIProject, GLPIProjectTask, GLPINote, GLPITaskPhoto, PhotoCategory, TaskParticipant, GLPIUserOption, LinkedElement, ElementDetails, ProjectHeaderForm, ProjectCatalogOption } from '../types/glpi';
+import type { GLPIAuthConfig, GLPISession, GLPITicket, GLPIFollowup, GLPIUserSessionInfo, GLPIProject, GLPIProjectTask, GLPINote, GLPITaskPhoto, PhotoCategory, TaskParticipant, GLPIUserOption, LinkedElement, ElementDetails, ProjectHeaderForm, ProjectCatalogOption, TaskSystemFields, SoftwareRef } from '../types/glpi';
 
 // Status labels & helper functions
 export const GLPI_STATUS_MAP: Record<number, { label: string; color: string; bg: string }> = {
@@ -122,6 +122,19 @@ export const PHOTO_CATEGORIES: PhotoCategory[] = [
 const TASK_ELEMENTS_ITEMTYPE = 'PluginFieldsProjecttaskelemento';
 const TASK_ELEMENT_TYPE_FIELD = 'itemtype_agregarunelementofield';
 const TASK_ELEMENT_ID_FIELD = 'items_id_agregarunelementofield';
+/**
+ * Bloque "Sistema" de las tareas (plugin Campos adicionales): Software, Módulo y Usuario que
+ * solicita. Y bloque "Sistema en Proyecto" del proyecto: su Software. Se leen de la lista del
+ * plugin (sin el filtro de "mis tareas") y se guardan mandando los campos al editar la tarea o
+ * el proyecto, como cualquier otro dato (el plugin los toma de ahí).
+ */
+const TASK_SYSTEM_ITEMTYPE = 'PluginFieldsProjecttasksistema';
+const TASK_SOFTWARE_FIELD = 'softwares_id_softwarefield';
+const TASK_MODULE_FIELD = 'modulofield';
+const TASK_KEY_FIELD = 'clavedetareadeproyectofield';
+const TASK_REQUESTER_FIELD = 'users_id_usuariosolicitafield';
+const PROJECT_SYSTEM_ITEMTYPE = 'PluginFieldsProjectsistemaenproyecto';
+const PROJECT_SOFTWARE_FIELD = 'softwares_id_softwarefieldtwo';
 // Campo "Etiqueta Física" del bloque "Etiqueta" en computadoras (plugin Campos adicionales)
 export const PHYSICAL_TAG_FIELD = 'etiquetafisicafield';
 
@@ -657,6 +670,7 @@ export class GLPIService {
         state_name: 'New'
       };
       MOCK_PROJECTS.unshift(project);
+      if (form.software.id) MOCK_PROJECT_SOFTWARE[project.id] = form.software.id;
       return { ...project };
     }
 
@@ -679,6 +693,7 @@ export class GLPIService {
       real_start_date: this.inputToGlpiDateTime(form.real_start_date),
       content: form.content.trim() ? this.plainTextToHtml(form.content.trim()) : ''
     };
+    if (form.software.id) input[PROJECT_SOFTWARE_FIELD] = form.software.id;
     const res = await fetch(`${session.baseUrl}/apirest.php/Project`, { method: 'POST', headers, body: JSON.stringify({ input }) });
     const body = await res.json().catch(() => null);
     if (!res.ok || !body?.id) {
@@ -1622,6 +1637,136 @@ export class GLPIService {
     return result;
   }
 
+  private static softwareNameCache = new Map<string, Promise<string>>();
+
+  /** Nombre de un software del inventario (se cachea durante la sesión). */
+  static getSoftwareName(session: GLPISession, id: number): Promise<string> {
+    if (!id) return Promise.resolve('');
+    if (session.isMock) return Promise.resolve(MOCK_SOFTWARE.find(s => s.id === id)?.label || `Software #${id}`);
+    const key = `${session.sessionToken}#${id}`;
+    if (!this.softwareNameCache.has(key)) {
+      const promise = fetch(`${session.baseUrl}/apirest.php/Software/${id}`, {
+        headers: { 'App-Token': session.appToken, 'Session-Token': session.sessionToken }
+      }).then(async res => (res.ok ? String((await res.json())?.name || `Software #${id}`) : `Software #${id}`));
+      promise.catch(() => this.softwareNameCache.delete(key));
+      this.softwareNameCache.set(key, promise);
+    }
+    return this.softwareNameCache.get(key)!;
+  }
+
+  /**
+   * Busca software del inventario de GLPI por nombre (son miles: se buscan en el servidor, no
+   * se cargan todos). Sin texto, los primeros por orden alfabético.
+   */
+  static async searchSoftware(session: GLPISession, text: string): Promise<{ id: number; label: string }[]> {
+    const query = text.trim();
+    if (session.isMock) {
+      const q = query.toLowerCase();
+      return MOCK_SOFTWARE.filter(s => s.label.toLowerCase().includes(q));
+    }
+    const params = new URLSearchParams({ range: '0-49', sort: 'name', order: 'ASC', is_deleted: '0' });
+    if (query) params.set('searchText[name]', query);
+    const res = await fetch(`${session.baseUrl}/apirest.php/Software?${params}`, {
+      headers: { 'App-Token': session.appToken, 'Session-Token': session.sessionToken }
+    });
+    if (!res.ok) throw new Error(`No se pudo buscar el software (${res.status})`);
+    const rows = await res.json().catch(() => []);
+    return (Array.isArray(rows) ? rows : [])
+      .filter((r: any) => !Number(r.is_template) && !Number(r.is_deleted))
+      .map((r: any) => ({ id: Number(r.id), label: String(r.name || `Software #${r.id}`) }));
+  }
+
+  /** Nombre de un usuario por ID: de los activos (en caché) o, si no está, de su ficha. */
+  private static async userNameById(session: GLPISession, id: number): Promise<string> {
+    if (!id) return '';
+    const active = await this.getActiveUsers(session).catch(() => [] as GLPIUserOption[]);
+    const found = active.find(u => u.id === id);
+    if (found || session.isMock) return found?.name || `Usuario #${id}`;
+    try {
+      const res = await fetch(`${session.baseUrl}/apirest.php/User/${id}`, {
+        headers: { 'App-Token': session.appToken, 'Session-Token': session.sessionToken }
+      });
+      return res.ok ? this.userDisplayName(await res.json()) : `Usuario #${id}`;
+    } catch {
+      return `Usuario #${id}`;
+    }
+  }
+
+  /** Bloque "Sistema" por tarea (key: id de tarea): software, módulo y quién la solicitó. */
+  static async getTaskSystemFields(session: GLPISession, taskIds: number[]): Promise<Record<number, TaskSystemFields>> {
+    const wanted = new Set(taskIds);
+    const raw: Record<number, { key: string; softwareId: number; module: string; requesterId: number }> = {};
+    if (session.isMock) {
+      Object.entries(MOCK_TASK_SYSTEM).forEach(([taskId, row]) => { if (wanted.has(Number(taskId))) raw[Number(taskId)] = { ...row }; });
+    } else {
+      const rows = await this.fetchAllPages(session, TASK_SYSTEM_ITEMTYPE);
+      rows.forEach((row: any) => {
+        const taskId = Number(row.items_id);
+        if (row.itemtype !== 'ProjectTask' || !wanted.has(taskId)) return;
+        raw[taskId] = {
+          key: String(row[TASK_KEY_FIELD] || '').trim(),
+          softwareId: Number(row[TASK_SOFTWARE_FIELD]) || 0,
+          module: String(row[TASK_MODULE_FIELD] || '').trim(),
+          requesterId: Number(row[TASK_REQUESTER_FIELD]) || 0
+        };
+      });
+    }
+    // Nombres de software y usuarios, una vez por ID
+    const softwareIds = [...new Set(Object.values(raw).map(r => r.softwareId).filter(Boolean))];
+    const userIds = [...new Set(Object.values(raw).map(r => r.requesterId).filter(Boolean))];
+    const [softwareNames, userNames] = await Promise.all([
+      Promise.all(softwareIds.map(id => this.getSoftwareName(session, id).catch(() => `Software #${id}`))),
+      Promise.all(userIds.map(id => this.userNameById(session, id)))
+    ]);
+    const softwareName = new Map(softwareIds.map((id, i) => [id, softwareNames[i]]));
+    const userName = new Map(userIds.map((id, i) => [id, userNames[i]]));
+    const result: Record<number, TaskSystemFields> = {};
+    Object.entries(raw).forEach(([taskId, r]) => {
+      result[Number(taskId)] = {
+        ...r,
+        softwareName: softwareName.get(r.softwareId) || '',
+        requesterName: userName.get(r.requesterId) || ''
+      };
+    });
+    return result;
+  }
+
+  /** Guarda el bloque "Sistema" de una tarea. */
+  static async saveTaskSystemFields(session: GLPISession, taskId: number, fields: Pick<TaskSystemFields, 'key' | 'softwareId' | 'module' | 'requesterId'>): Promise<void> {
+    if (session.isMock) {
+      MOCK_TASK_SYSTEM[taskId] = { key: fields.key.trim(), softwareId: fields.softwareId, module: fields.module.trim(), requesterId: fields.requesterId };
+      return;
+    }
+    await this.putItem(session, 'ProjectTask', taskId, {
+      [TASK_KEY_FIELD]: fields.key.trim(),
+      [TASK_SOFTWARE_FIELD]: fields.softwareId,
+      [TASK_MODULE_FIELD]: fields.module.trim(),
+      [TASK_REQUESTER_FIELD]: fields.requesterId
+    }, 'el sistema de la tarea');
+  }
+
+  /** Software del proyecto (bloque "Sistema en Proyecto"); id 0 si no tiene. */
+  static async getProjectSoftware(session: GLPISession, projectId: number): Promise<SoftwareRef> {
+    let id = 0;
+    if (session.isMock) {
+      id = MOCK_PROJECT_SOFTWARE[projectId] || 0;
+    } else {
+      const rows = await this.fetchAllPages(session, PROJECT_SYSTEM_ITEMTYPE);
+      const row = rows.find((r: any) => r.itemtype === 'Project' && Number(r.items_id) === projectId);
+      id = Number(row?.[PROJECT_SOFTWARE_FIELD]) || 0;
+    }
+    return { id, name: id ? await this.getSoftwareName(session, id).catch(() => `Software #${id}`) : '' };
+  }
+
+  /** Cambia el software del proyecto (0 lo quita). */
+  static async saveProjectSoftware(session: GLPISession, projectId: number, softwareId: number): Promise<void> {
+    if (session.isMock) {
+      MOCK_PROJECT_SOFTWARE[projectId] = softwareId;
+      return;
+    }
+    await this.putItem(session, 'Project', projectId, { [PROJECT_SOFTWARE_FIELD]: softwareId }, 'el software del proyecto');
+  }
+
   /** Elementos relacionados con un proyecto (pestaña "Elementos" nativa de GLPI, Item_Project). */
   static async getProjectElements(session: GLPISession, projectId: number): Promise<LinkedElement[]> {
     if (session.isMock) return MOCK_PROJECT_ELEMENTS[projectId] || [];
@@ -1891,6 +2036,19 @@ const MOCK_ITEM_PHOTOS: Record<string, GLPITaskPhoto[]> = {};
 
 const MOCK_TASK_ELEMENTS: Record<number, LinkedElement> = {
   21: { itemtype: 'Computer', id: 89 }
+};
+
+// Bloque "Sistema" (plugin Campos adicionales) en demo
+const MOCK_SOFTWARE: { id: number; label: string }[] = [
+  { id: 1, label: 'Sistema ERP' },
+  { id: 2, label: 'Portal de Clientes' },
+  { id: 3, label: 'Control de Inventarios' },
+  { id: 4, label: 'Microsoft Office 365' }
+];
+const MOCK_PROJECT_SOFTWARE: Record<number, number> = { 2: 1 };
+const MOCK_TASK_SYSTEM: Record<number, { key: string; softwareId: number; module: string; requesterId: number }> = {
+  10: { key: 'CG-01', softwareId: 1, module: 'Control de Garantías', requesterId: 3 },
+  11: { key: 'CG-02', softwareId: 1, module: 'Control de Garantías', requesterId: 3 }
 };
 
 const MOCK_PROJECT_ELEMENTS: Record<number, LinkedElement[]> = {

@@ -37,7 +37,8 @@ export const ProjectFormView: React.FC<ProjectFormViewProps> = ({ session, onBac
     plan_start_date: '',
     real_start_date: '',
     content: '',
-    members: []
+    members: [],
+    software: { id: 0, name: '' }
   });
   const [states, setStates] = useState<ProjectCatalogOption[]>([]);
   const [types, setTypes] = useState<ProjectCatalogOption[]>([]);
@@ -229,6 +230,22 @@ export const ProjectFormView: React.FC<ProjectFormViewProps> = ({ session, onBac
             disabled={saving}
             onChange={id => set('projecttypes_id', id)}
           />
+        </div>
+        <div className="form-group" style={{ marginTop: '16px', marginBottom: 0 }}>
+          <label className="form-label">Software</label>
+          <SearchSelect
+            label="Software del proyecto"
+            value={form.software.id}
+            selectedLabel={form.software.name}
+            options={[]}
+            onSearch={text => GLPIService.searchSoftware(session, text)}
+            disabled={saving}
+            placeholder="Sin software"
+            onChange={(id, name) => set('software', { id, name })}
+          />
+          <div style={{ marginTop: '6px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+            Las tareas nuevas del proyecto lo toman por defecto.
+          </div>
         </div>
       </div>
 

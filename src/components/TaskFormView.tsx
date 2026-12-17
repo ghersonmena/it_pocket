@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import type { GLPISession, ProjectCatalogOption } from '../types/glpi';
+import type { GLPISession, ProjectCatalogOption, TaskSystemFields } from '../types/glpi';
+import { EMPTY_TASK_SYSTEM } from '../types/glpi';
+import { TaskSystemInputs } from './TaskSystemInputs';
 import { GLPIService } from '../services/glpiService';
 import { ProjectTaskService, type NewMilestoneInput } from '../services/projectTaskService';
 import { ArrowLeft, Save, RefreshCw, Type, CalendarPlus, Flag, ListTree, Plus, Trash2, CornerDownRight } from 'lucide-react';
@@ -8,8 +10,11 @@ interface TaskFormViewProps {
   session: GLPISession;
   projectId: number;
   parent: { id: number; name: string } | null; // null = tarea de primer nivel del proyecto
+  // Valores iniciales del bloque "Sistema": el software de la tarea padre o del proyecto
+  defaultSystem?: TaskSystemFields;
   onBack: () => void;
-  onCreated: (taskId: number) => void;
+  // warning: la tarea se creó, pero algo secundario (el bloque "Sistema") no se guardó
+  onCreated: (taskId: number, warning?: string) => void;
 }
 
 const sectionTitle: React.CSSProperties = {
@@ -22,7 +27,7 @@ const emptySubtask = (): NewMilestoneInput => ({ name: '', content: '', plan_sta
 // Alta de una tarea. Sin subtareas es un hito (inicio previsto y estado); con la casilla
 // "Tiene subtareas" se capturan sus subtareas antes de guardar, y la tarea calcula sola sus
 // fechas, duración, avance y estado.
-export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, parent, onBack, onCreated }) => {
+export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, parent, defaultSystem, onBack, onCreated }) => {
   const [name, setName] = useState<string>('');
   const [content, setContent] = useState<string>('');
   const [planStart, setPlanStart] = useState<string>('');
@@ -30,6 +35,7 @@ export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, 
   const [hasSubtasks, setHasSubtasks] = useState<boolean>(false);
   const [subtasks, setSubtasks] = useState<NewMilestoneInput[]>([emptySubtask()]);
   const [states, setStates] = useState<ProjectCatalogOption[]>([]);
+  const [sys, setSys] = useState<TaskSystemFields>(defaultSystem || EMPTY_TASK_SYSTEM);
   const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
 
@@ -72,7 +78,15 @@ export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, 
         projectstates_id: stateId,
         subtasks: hasSubtasks ? filled : []
       });
-      onCreated(taskId);
+      let warning: string | undefined;
+      if (sys.key.trim() || sys.softwareId || sys.module.trim() || sys.requesterId) {
+        try {
+          await GLPIService.saveTaskSystemFields(session, taskId, sys);
+        } catch (err: any) {
+          warning = `La tarea se creó, pero no se guardó el sistema: ${err.message || err}. Edítala para capturarlo.`;
+        }
+      }
+      onCreated(taskId, warning);
     } catch (err: any) {
       setError(err.message || 'No se pudo crear la tarea en GLPI.');
       setSaving(false);
@@ -142,6 +156,11 @@ export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, 
             style={{ resize: 'vertical', padding: '10px 12px' }}
           />
         </div>
+      </div>
+
+      <div className="card">
+        <div style={sectionTitle}>Sistema</div>
+        <TaskSystemInputs session={session} value={sys} onChange={setSys} disabled={saving} />
       </div>
 
       <label

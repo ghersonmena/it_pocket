@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import type { GLPISession, GLPIProject, GLPIProjectTask, ProjectTaskNode, TaskParticipant, LinkedElement } from '../types/glpi';
+import type { GLPISession, GLPIProject, GLPIProjectTask, ProjectTaskNode, TaskParticipant, LinkedElement, TaskSystemFields, SoftwareRef } from '../types/glpi';
+import { EMPTY_TASK_SYSTEM } from '../types/glpi';
+import { SearchSelect } from './SearchSelect';
 import { GLPIService } from '../services/glpiService';
 import { ProjectTaskService } from '../services/projectTaskService';
 import { playNotificationSound } from '../services/notificationSound';
@@ -34,7 +36,8 @@ import {
   CalendarDays,
   Monitor,
   Eye,
-  Plus
+  Plus,
+  AppWindow
 } from 'lucide-react';
 
 const stripAccents = (s: string) =>
@@ -135,6 +138,11 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
   const [taskElements, setTaskElements] = useState<Record<number, LinkedElement>>({});
   const [projectElements, setProjectElements] = useState<LinkedElement[]>([]);
   const [viewingElements, setViewingElements] = useState<{ elements: LinkedElement[]; name: string } | null>(null);
+  // Bloque "Sistema" por tarea y software del proyecto (plugin Campos adicionales)
+  const [taskSystem, setTaskSystem] = useState<Record<number, TaskSystemFields>>({});
+  const [systemLoaded, setSystemLoaded] = useState<boolean>(false);
+  const [projectSoftware, setProjectSoftware] = useState<SoftwareRef | undefined>(undefined);
+  const [savingSoftware, setSavingSoftware] = useState<boolean>(false);
   // Fin previsto del proyecto: la tarea que termina más tarde (undefined = calculando)
   const [planEnd, setPlanEnd] = useState<string | null | undefined>(undefined);
   // Pantallas dentro del proyecto: árbol (pila vacía), nueva tarea o detalle de una tarea
@@ -196,6 +204,14 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
       GLPIService.getProjectElements(session, project.id)
         .then(setProjectElements)
         .catch(err => console.warn('No se pudieron cargar los elementos del proyecto:', err));
+
+      // Software, módulo y quién solicita cada tarea; software del proyecto
+      GLPIService.getTaskSystemFields(session, data.map(t => t.id))
+        .then(result => { setTaskSystem(result); setSystemLoaded(true); })
+        .catch(err => console.warn('No se pudo cargar el sistema de las tareas:', err));
+      GLPIService.getProjectSoftware(session, project.id)
+        .then(setProjectSoftware)
+        .catch(err => { console.warn('No se pudo cargar el software del proyecto:', err); setProjectSoftware(prev => prev || { id: 0, name: '' }); });
 
       // La vista inicial debe mostrar los grupos del proyecto (por ejemplo, cada
       // jornada programada), no todas las actividades individuales de golpe.
@@ -506,6 +522,7 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
                     textDecoration: isCompleted && !hasChildren ? 'line-through' : 'none'
                   }}
                 >
+                  {taskSystem[node.id]?.key && <b style={{ color: 'var(--primary)', fontWeight: 900, marginRight: '5px' }}>{taskSystem[node.id].key}</b>}
                   {node.name}
                 </span>
 
@@ -540,6 +557,14 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
                   </span>
                 )}
               </div>
+
+              {/* Software y módulo de la tarea (bloque "Sistema") */}
+              {(taskSystem[node.id]?.softwareName || taskSystem[node.id]?.module) && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                  <AppWindow size={12} style={{ flexShrink: 0 }} />
+                  {[taskSystem[node.id].softwareName, taskSystem[node.id].module].filter(Boolean).join(' · ')}
+                </div>
+              )}
 
               {/* Responsables (participantes en GLPI): tocar para asignar o quitar */}
               {participantsLoaded && <button
@@ -778,6 +803,30 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
     );
   };
 
+  // Una tarea nueva toma el software de su tarea padre o, si no tiene, el del proyecto
+  const newTaskSystem = (parentId?: number): TaskSystemFields => {
+    const parent = parentId ? taskSystem[parentId] : undefined;
+    if (parent?.softwareId) return { ...EMPTY_TASK_SYSTEM, softwareId: parent.softwareId, softwareName: parent.softwareName };
+    if (projectSoftware?.id) return { ...EMPTY_TASK_SYSTEM, softwareId: projectSoftware.id, softwareName: projectSoftware.name };
+    return EMPTY_TASK_SYSTEM;
+  };
+
+  const changeProjectSoftware = async (id: number, name: string) => {
+    if (id === (projectSoftware?.id || 0)) return;
+    const previous = projectSoftware;
+    setProjectSoftware({ id, name });
+    setSavingSoftware(true);
+    try {
+      await GLPIService.saveProjectSoftware(session, project.id, id);
+      showToast(id ? `Software del proyecto: ${name}.` : 'Se quitó el software del proyecto.');
+    } catch (err: any) {
+      setProjectSoftware(previous);
+      showToast(err.message || 'No se pudo guardar el software del proyecto.', 5000);
+    } finally {
+      setSavingSoftware(false);
+    }
+  };
+
   const detailNode = view.kind === 'task' ? findNode(treeNodes, view.id) : null;
   const parentOf = (node: ProjectTaskNode) => flatTasks.find(t => t.id === node.projecttasks_id);
   const fab = view.kind === 'tree' && !loading && document.querySelector('.mobile-app-wrapper')
@@ -797,12 +846,13 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
         session={session}
         projectId={project.id}
         parent={view.parent}
+        defaultSystem={newTaskSystem(view.parent?.id)}
         onBack={popView}
-        onCreated={async () => {
+        onCreated={async (_taskId, warning) => {
           const parentId = view.parent?.id;
           popView();
           if (parentId) setExpandedNodes(prev => ({ ...prev, [parentId]: true }));
-          showToast(parentId ? 'Subtarea creada en GLPI.' : 'Tarea creada en GLPI.');
+          showToast(warning || (parentId ? 'Subtarea creada en GLPI.' : 'Tarea creada en GLPI.'), warning ? 7000 : 3500);
           // Si el proyecto estaba cerrado, las tareas nuevas lo reabren (runSync)
           await fetchTasks(true);
           onTasksChanged?.();
@@ -823,6 +873,7 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
           node={detailNode}
           backLabel={viewStack.length > 1 && viewStack[viewStack.length - 2].kind === 'task' ? (parentOf(detailNode)?.name || 'Tarea') : 'Tareas del proyecto'}
           participants={participantsLoaded ? participants[detailNode.id] || [] : undefined}
+          system={systemLoaded ? taskSystem[detailNode.id] || EMPTY_TASK_SYSTEM : undefined}
           hasElement={!!taskElements[detailNode.id]}
           completing={updatingTaskId === detailNode.id}
           onBack={popView}
@@ -919,6 +970,35 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
               ? <span>Fin previsto: <b style={{ color: 'var(--text-main)' }}>{new Date(planEnd.replace(' ', 'T')).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' })}</b> (tarea que termina más tarde)</span>
               : 'Fin previsto: se calculará con las fechas de las tareas'}
         </div>
+
+        {/* Software del proyecto (bloque "Sistema en Proyecto"): tocar para cambiarlo */}
+        <SearchSelect
+          label="Software del proyecto"
+          value={projectSoftware?.id || 0}
+          selectedLabel={projectSoftware?.name}
+          options={[]}
+          onSearch={text => GLPIService.searchSoftware(session, text)}
+          placeholder="Sin software"
+          onChange={changeProjectSoftware}
+          trigger={open => (
+            <button
+              type="button"
+              onClick={open}
+              disabled={projectSoftware === undefined || savingSoftware}
+              title="Cambiar el software del proyecto"
+              style={{
+                display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '10px', padding: 0, border: 'none', background: 'none',
+                fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit'
+              }}
+            >
+              <AppWindow size={14} style={{ flexShrink: 0 }} />
+              {projectSoftware === undefined
+                ? 'Software: cargando...'
+                : <span>Software: {projectSoftware.id ? <b style={{ color: 'var(--text-main)' }}>{projectSoftware.name}</b> : <span style={{ color: 'var(--primary)' }}>Elegir software</span>}</span>}
+              {savingSoftware ? <RefreshCw size={12} className="spin" /> : <Pencil size={12} style={{ opacity: 0.7 }} />}
+            </button>
+          )}
+        />
 
         {projectElements.length > 0 && (
           <button

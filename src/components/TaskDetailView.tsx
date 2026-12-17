@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import type { GLPISession, ProjectTaskNode, TaskParticipant, ProjectCatalogOption } from '../types/glpi';
+import type { GLPISession, ProjectTaskNode, TaskParticipant, ProjectCatalogOption, TaskSystemFields } from '../types/glpi';
+import { EMPTY_TASK_SYSTEM } from '../types/glpi';
+import { TaskSystemInputs } from './TaskSystemInputs';
 import { GLPIService } from '../services/glpiService';
 import { ProjectTaskService } from '../services/projectTaskService';
 import { TaskNotes } from './TaskNotes';
@@ -15,6 +17,8 @@ interface TaskDetailViewProps {
   node: ProjectTaskNode;
   backLabel: string;
   participants?: TaskParticipant[];
+  // Bloque "Sistema" (software, módulo, quién la solicitó); undefined mientras carga
+  system?: TaskSystemFields;
   hasElement: boolean;
   completing: boolean;
   onBack: () => void;
@@ -55,7 +59,7 @@ const sectionTitle: React.CSSProperties = {
 // Detalle de una tarea o subtarea: datos, fechas (de hito o calculadas con sus subtareas),
 // descripción, responsables, activo relacionado, subtareas, notas, fotos y documentos.
 export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
-  session, node, backLabel, participants, hasElement, completing,
+  session, node, backLabel, participants, system, hasElement, completing,
   onBack, onOpenTask, onAddSubtask, onComplete, onAssign, onViewElement, onSaved
 }) => {
   const isMilestone = node.children.length === 0;
@@ -69,6 +73,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   const [planStart, setPlanStart] = useState<string>(toInput(node.plan_start_date));
   const [stateId, setStateId] = useState<number>(node.projectstates_id || 0);
   const [states, setStates] = useState<ProjectCatalogOption[]>([]);
+  const [sys, setSys] = useState<TaskSystemFields>(system || EMPTY_TASK_SYSTEM);
   const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
 
@@ -82,6 +87,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
     setContent(description);
     setPlanStart(toInput(node.plan_start_date));
     setStateId(node.projectstates_id || 0);
+    setSys(system || EMPTY_TASK_SYSTEM);
     setError('');
     setEditing(true);
   };
@@ -98,6 +104,10 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
         // La fecha prevista de un hito se puede corregir aunque ya esté concluido; el estado, no
         ...(isMilestone ? { plan_start_date: planStart, projectstates_id: isDone ? undefined : stateId || undefined } : {})
       }, isMilestone);
+      const before = system || EMPTY_TASK_SYSTEM;
+      if (sys.key.trim() !== before.key || sys.softwareId !== before.softwareId || sys.module.trim() !== before.module || sys.requesterId !== before.requesterId) {
+        await GLPIService.saveTaskSystemFields(session, node.id, sys);
+      }
       await onSaved();
       setEditing(false);
     } catch (err: any) {
@@ -203,6 +213,10 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                 )}
               </>
             )}
+            <div style={{ ...sectionTitle, marginTop: '4px' }}>Sistema</div>
+            <div style={{ marginBottom: '14px' }}>
+              <TaskSystemInputs session={session} value={sys} onChange={setSys} disabled={saving || system === undefined} />
+            </div>
             {!isMilestone && (
               <div style={{ marginBottom: '12px', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                 Las fechas, el avance y el estado de esta tarea se calculan con sus subtareas.
@@ -218,7 +232,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           </div>
         ) : (
           <>
-            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.3, marginBottom: '8px', overflowWrap: 'anywhere' }}>{node.name}</h2>
+            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.3, marginBottom: '8px', overflowWrap: 'anywhere' }}>{system?.key && <b style={{ color: 'var(--primary)', fontWeight: 900, marginRight: '6px' }}>{system.key}</b>}{node.name}</h2>
             {description
               ? <p style={{ fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: 1.5, whiteSpace: 'pre-line', marginBottom: '10px' }}>{description}</p>
               : <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic', marginBottom: '10px' }}>Sin descripción</p>}
@@ -254,6 +268,25 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           </>
         )}
       </div>
+
+      {/* Sistema: software y módulo que toca la tarea y quién la pidió (plugin Campos adicionales) */}
+      {!editing && (
+        <div className="card">
+          <div style={sectionTitle}>Sistema</div>
+          {system === undefined ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              <RefreshCw size={14} className="spin" /> Cargando...
+            </div>
+          ) : (
+            <>
+              {row('Clave', system.key || <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>—</span>)}
+              {row('Software', system.softwareName || <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>—</span>)}
+              {row('Módulo', system.module || <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>—</span>)}
+              {row('Usuario que solicita', system.requesterName || <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>—</span>)}
+            </>
+          )}
+        </div>
+      )}
 
       {/* Fechas */}
       <div className="card">
