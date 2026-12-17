@@ -476,3 +476,86 @@ body {
   to   { transform: translateY(0); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .notification-banner { animation: none; } }
+
+/* Columna principal (encabezado + contenido). En el teléfono ocupa toda la app; en computadora
+   va a la derecha del menú lateral fijo. */
+.app-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* ===== Computadora: web app a pantalla completa (desde 1024 px de ancho) ===== */
+@media (min-width: 1024px) {
+  body {
+    padding: 0;
+    background: var(--bg-main);
+  }
+  .mobile-app-wrapper {
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
+.desktop-shell { flex-direction: row; }
+
+/* Menú lateral fijo */
+.desktop-sidebar {
+  width: 264px;
+  flex-shrink: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--card-bg);
+  border-right: 1px solid var(--border-color);
+}
+.desktop-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 72px;
+  padding: 0 18px;
+  background: var(--header-bg);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.desktop-sidebar-brand .brand-title { color: var(--header-text); }
+
+.desktop-shell .app-header {
+  min-height: 72px;
+  padding: 12px 32px;
+}
+.desktop-shell .app-content {
+  padding: 28px 32px 110px;
+  scrollbar-width: thin;
+}
+.desktop-shell .app-content::-webkit-scrollbar { display: block; width: 10px; }
+.desktop-shell .app-content::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 999px; }
+
+/* Ancho de lectura: listas y proyectos aprovechan la pantalla; formularios y ajustes no se estiran */
+.desktop-shell .app-page { max-width: 1320px; margin: 0 auto; }
+.desktop-shell .app-page.app-page--narrow { max-width: 860px; }
+.is-desktop:not(.desktop-shell) .app-page { max-width: 460px; margin: 0 auto; }
+
+/* Listas en cuadrícula de tarjetas */
+.desktop-shell .card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.desktop-shell .card-grid > * { margin-bottom: 0 !important; }
+
+.desktop-shell .fab { right: 32px; bottom: 32px; }
+
+/* Tarjetas que responden al mouse */
+@media (hover: hover) and (pointer: fine) {
+  .desktop-shell .card-interactive:hover { box-shadow: var(--shadow-lg); border-color: rgba(245, 165, 36, 0.45); }
+}

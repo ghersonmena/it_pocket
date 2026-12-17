@@ -8,6 +8,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.6',
+    date: '2026-12-17',
+    notes: [
+      'En la computadora ITPocket se ve como web app: menú fijo a la izquierda y el contenido a lo ancho de la pantalla',
+      'Proyectos, tickets, activos y artículos se acomodan en varias columnas; en el teléfono se mantiene la vista de app'
+    ]
+  },
+  {
     version: '1.9.5',
     date: '2026-11-19',
     notes: [

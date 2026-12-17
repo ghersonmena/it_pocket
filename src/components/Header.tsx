@@ -9,13 +9,15 @@ interface HeaderProps {
   onMenu?: () => void; // abre el menú lateral (☰)
   unreadNotifications?: number;
   onNotifications?: () => void;
+  // En computadora el menú está fijo a la izquierda: sin botón ☰ ni logo, solo el título
+  desktop?: boolean;
 }
 
-export const Header: React.FC<HeaderProps> = ({ session, title, onMenu, unreadNotifications = 0, onNotifications }) => {
+export const Header: React.FC<HeaderProps> = ({ session, title, onMenu, unreadNotifications = 0, onNotifications, desktop = false }) => {
   return (
     <header className="app-header">
       <div className="brand-badge">
-        {session && onMenu && (
+        {session && onMenu && !desktop && (
           <button
             type="button"
             onClick={onMenu}
@@ -29,7 +31,7 @@ export const Header: React.FC<HeaderProps> = ({ session, title, onMenu, unreadNo
             <Menu size={22} />
           </button>
         )}
-        <div className="brand-logo"><BrandLogo size={36} /></div>
+        {!desktop && <div className="brand-logo"><BrandLogo size={36} /></div>}
         <div>
           <div className="brand-title">{title || <BrandWordmark />}</div>
           {session && (

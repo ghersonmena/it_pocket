@@ -119,7 +119,7 @@ export const ProjectList: React.FC<ProjectListProps> = ({ session, onSelectProje
           No se encontraron proyectos activos en GLPI.
         </div>
       ) : (
-        <div>
+        <div className="card-grid">
           {filteredProjects.map(prj => {
             const isFinished = prj.percent_done === 100;
 

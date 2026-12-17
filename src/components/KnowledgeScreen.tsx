@@ -183,6 +183,7 @@ export const KnowledgeScreen: React.FC<KnowledgeScreenProps> = ({ session, onArt
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '8px', padding: '0 4px' }}>
             {filtered.length} artículo{filtered.length === 1 ? '' : 's'}
           </div>
+          <div className="card-grid">
           {filtered.map(article => (
             <div
               key={article.id}
@@ -208,6 +209,7 @@ export const KnowledgeScreen: React.FC<KnowledgeScreenProps> = ({ session, onArt
               </div>
             </div>
           ))}
+          </div>
         </>
       )}
     </div>

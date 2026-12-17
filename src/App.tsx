@@ -18,6 +18,7 @@ import { ProjectTaskTree } from './components/ProjectTaskTree';
 import { AssetsScreen } from './components/AssetsScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useSwipeNavigation } from './hooks/useSwipeNavigation';
+import { useIsDesktop } from './hooks/useIsDesktop';
 import { useTaskReminders } from './hooks/useTaskReminders';
 import { NotificationBanners } from './components/NotificationBanners';
 import { NotificationsScreen } from './components/NotificationsScreen';
@@ -115,6 +116,9 @@ export const App: React.FC = () => {
   // Novedades de la versión: al entrar (inicio de sesión o sesión guardada) si hay algo sin ver
   // en este teléfono, o a petición desde Ajustes
   const [news, setNews] = useState<Release[] | null>(() => (session ? pendingNews() : null));
+  // En computadora: web app con menú lateral fijo; en el teléfono, la vista de app móvil
+  const isDesktop = useIsDesktop();
+  const desktopShell = isDesktop && !!session;
 
   // Cambiar de módulo animando hacia el lado que corresponde según el orden de la barra
   const goToTab = (tab: TabType) => {
@@ -127,7 +131,7 @@ export const App: React.FC = () => {
   const tabIndex = TAB_ORDER.indexOf(activeTab);
   const swipe = useSwipeNavigation({
     // Solo en las pantallas principales; no dentro de un proyecto, ticket o formulario de activo
-    enabled: !!session && !selectedProject && !selectedTicket && tabIndex !== -1 && !menuOpen
+    enabled: !!session && !isDesktop && !selectedProject && !selectedTicket && tabIndex !== -1 && !menuOpen
       && !(activeTab === 'assets' && assetFormOpen) && !(activeTab === 'knowledge' && articleOpen)
       && !(activeTab === 'projects' && projectFormOpen),
     hasPrev: tabIndex > 0,
@@ -253,14 +257,38 @@ export const App: React.FC = () => {
   const getHeaderTitle = (): string | undefined => {
     if (selectedProject) return `Proyecto #${selectedProject.id}`;
     if (selectedTicket) return `Ticket #${selectedTicket.id}`;
+    // En computadora el logo está en el menú lateral: el encabezado lleva el nombre de la sección
+    if (desktopShell) return activeTab === 'create' ? 'Nuevo ticket' : NAV_ITEMS.find(i => i.tab === activeTab)?.label;
     return undefined;
   };
 
+  const selectTab = (tab: TabType) => {
+    setMenuOpen(false);
+    setSelectedTicket(null);
+    setSelectedProject(null);
+    goToTab(tab);
+  };
+
   return (
-    <div className="mobile-app-wrapper">
+    <div className={`mobile-app-wrapper${desktopShell ? ' desktop-shell' : ''}${isDesktop ? ' is-desktop' : ''}`}>
+      {desktopShell && session && (
+        <NavDrawer
+          docked
+          open
+          session={session}
+          activeTab={activeTab}
+          onClose={() => {}}
+          onLogout={handleLogout}
+          badges={{ notifications: reminders.unread }}
+          onSelect={selectTab}
+        />
+      )}
+
+      <div className="app-column">
       <Header
         session={session}
         title={getHeaderTitle()}
+        desktop={desktopShell}
         onMenu={() => setMenuOpen(true)}
         unreadNotifications={reminders.unread}
         onNotifications={() => { setSelectedTicket(null); setSelectedProject(null); goToTab('notifications'); }}
@@ -277,6 +305,7 @@ export const App: React.FC = () => {
       )}
 
       <main className="app-content" {...swipe.handlers}>
+        <div className={`app-page${selectedTicket || (!selectedProject && ['create', 'settings', 'notifications'].includes(activeTab)) ? ' app-page--narrow' : ''}`}>
         <ErrorBoundary resetKey={`${activeTab}-${selectedProject?.id ?? ''}-${selectedTicket?.id ?? ''}`}>
         {!session ? (
           <Login onLoginSuccess={handleLoginSuccess} />
@@ -362,6 +391,7 @@ export const App: React.FC = () => {
           </div>
         )}
         </ErrorBoundary>
+        </div>
       </main>
 
       {/* Botón "+" flotante (estilo Google): nuevo proyecto, ticket o activo según la sección */}
@@ -382,9 +412,11 @@ export const App: React.FC = () => {
         </button>
       )}
 
+      </div>
+
       {session && news && <WhatsNew releases={news} onClose={closeNews} />}
 
-      {session && (
+      {session && !desktopShell && (
         <NavDrawer
           open={menuOpen}
           session={session}
@@ -392,12 +424,7 @@ export const App: React.FC = () => {
           onClose={() => setMenuOpen(false)}
           onLogout={() => { setMenuOpen(false); handleLogout(); }}
           badges={{ notifications: reminders.unread }}
-          onSelect={(tab) => {
-            setMenuOpen(false);
-            setSelectedTicket(null);
-            setSelectedProject(null);
-            goToTab(tab);
-          }}
+          onSelect={selectTab}
         />
       )}
     </div>

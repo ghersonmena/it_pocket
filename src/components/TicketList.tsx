@@ -195,7 +195,7 @@ export const TicketList: React.FC<TicketListProps> = ({ session, onSelectTicket,
           </button>
         </div>
       ) : (
-        <div>
+        <div className="card-grid">
           {filteredTickets.map(ticket => {
             const statusConfig = GLPI_STATUS_MAP[ticket.status] || { label: 'Desconocido', color: '#6b7280', bg: '#f3f4f6' };
             const priorityConfig = GLPI_PRIORITY_MAP[ticket.priority] || { label: 'Normal', color: '#3b82f6' };

@@ -399,6 +399,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({ session, onFormOpenC
           <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '8px', padding: '0 4px' }}>
             {filtered.length} {filtered.length === 1 ? config.singular.toLowerCase() : config.label.toLowerCase()}
           </div>
+          <div className="card-grid">
           {filtered.map(asset => (
             <div
               key={asset.id}
@@ -436,6 +437,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({ session, onFormOpenC
               </div>
             </div>
           ))}
+          </div>
         </>
       )}
     </div>
