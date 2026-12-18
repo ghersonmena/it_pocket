@@ -138,6 +138,11 @@ const PROJECT_SOFTWARE_FIELD = 'softwares_id_softwarefieldtwo';
 // Campo "Etiqueta Física" del bloque "Etiqueta" en computadoras (plugin Campos adicionales)
 export const PHYSICAL_TAG_FIELD = 'etiquetafisicafield';
 
+export interface SupplierContact { id: number; name: string; firstname: string; lastname: string; phone: string; mobile: string; email: string }
+export interface SupplierWithContacts { id: number; name: string; phone: string; email: string; website: string; contacts: SupplierContact[] }
+export interface SupplierForm { name: string; phone: string; email: string; website: string }
+export interface ContactForm { firstname: string; lastname: string; phone: string; mobile: string; email: string }
+
 export class GLPIService {
   private static cleanUrl(url: string): string {
     let cleaned = url.trim();
@@ -1511,10 +1516,135 @@ export class GLPIService {
     return this.activeUsersCache.get(key)!;
   }
 
-  /** Asigna un usuario como participante (pestaña "Equipo") de la tarea. */
-  static async addTaskParticipant(session: GLPISession, taskId: number, user: GLPIUserOption): Promise<TaskParticipant> {
+  /** Proveedores con sus contactos (relación Contact_Supplier de GLPI). */
+  static async getSupplierContacts(session: GLPISession): Promise<SupplierWithContacts[]> {
+    if (session.isMock) return structuredClone(MOCK_SUPPLIER_CONTACTS);
+    const [suppliers, contacts, links] = await Promise.all([
+      this.fetchAllPages(session, 'Supplier'),
+      this.fetchAllPages(session, 'Contact'),
+      this.fetchAllPages(session, 'Contact_Supplier')
+    ]);
+    const contactById = new Map(contacts.filter((c: any) => !Number(c.is_deleted)).map((c: any) => [Number(c.id), c]));
+    return suppliers
+      .filter((sp: any) => !Number(sp.is_deleted))
+      .map((sp: any) => ({
+        id: Number(sp.id),
+        name: String(sp.name || `Proveedor #${sp.id}`),
+        phone: String(sp.phonenumber || ''),
+        email: String(sp.email || ''),
+        website: String(sp.website || ''),
+        contacts: links
+          .filter((l: any) => Number(l.suppliers_id) === Number(sp.id) && contactById.has(Number(l.contacts_id)))
+          .map((l: any) => {
+            const c: any = contactById.get(Number(l.contacts_id));
+            return {
+              id: Number(c.id),
+              name: [c.firstname, c.name].filter(Boolean).join(' ') || `Contacto #${c.id}`,
+              firstname: String(c.firstname || ''),
+              lastname: String(c.name || ''),
+              phone: String(c.phone || ''),
+              mobile: String(c.mobile || ''),
+              email: String(c.email || '')
+            };
+          })
+      }))
+      .sort((a: SupplierWithContacts, b: SupplierWithContacts) => a.name.localeCompare(b.name, 'es'));
+  }
+
+  /** POST genérico: devuelve el id creado. */
+  private static async postItem(session: GLPISession, itemtype: string, input: Record<string, unknown>, what: string): Promise<number> {
+    if (session.isMock) return Date.now();
+    const res = await fetch(`${session.baseUrl}/apirest.php/${itemtype}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'App-Token': session.appToken, 'Session-Token': session.sessionToken },
+      body: JSON.stringify({ input })
+    });
+    let body: any = null;
+    try { body = await res.json(); } catch { /* sin JSON */ }
+    if (!res.ok || !body?.id) {
+      const detail = Array.isArray(body) && body[1] ? `: ${body[1]}` : '';
+      throw new Error(`No se pudo crear ${what} en GLPI (${res.status})${detail}`);
+    }
+    return Number(body.id);
+  }
+
+  private static supplierInput = (f: SupplierForm) => ({ name: f.name.trim(), phonenumber: f.phone.trim(), email: f.email.trim(), website: f.website.trim() });
+  private static contactInput = (f: ContactForm) => ({ firstname: f.firstname.trim(), name: f.lastname.trim(), phone: f.phone.trim(), mobile: f.mobile.trim(), email: f.email.trim() });
+
+  /** Crea un proveedor; devuelve su id. */
+  static async createSupplier(session: GLPISession, form: SupplierForm): Promise<number> {
     if (session.isMock) {
-      const participant = { itemtype: 'User', id: user.id, name: user.name, rowId: Date.now() };
+      const id = Date.now();
+      MOCK_SUPPLIER_CONTACTS.push({ id, name: form.name.trim(), phone: form.phone.trim(), email: form.email.trim(), website: form.website.trim(), contacts: [] });
+      return id;
+    }
+    this.teamOptionsCache.delete(`${session.sessionToken}#Supplier`);
+    return this.postItem(session, 'Supplier', this.supplierInput(form), 'el proveedor');
+  }
+
+  static async updateSupplier(session: GLPISession, id: number, form: SupplierForm): Promise<void> {
+    if (session.isMock) {
+      const sp = MOCK_SUPPLIER_CONTACTS.find(x => x.id === id);
+      if (sp) Object.assign(sp, { name: form.name.trim(), phone: form.phone.trim(), email: form.email.trim(), website: form.website.trim() });
+      return;
+    }
+    await this.putItem(session, 'Supplier', id, this.supplierInput(form), 'el proveedor');
+  }
+
+  /** Crea un contacto y lo liga al proveedor (Contact_Supplier). */
+  static async addSupplierContact(session: GLPISession, supplierId: number, form: ContactForm): Promise<void> {
+    if (session.isMock) {
+      const sp = MOCK_SUPPLIER_CONTACTS.find(x => x.id === supplierId);
+      sp?.contacts.push({ id: Date.now(), name: [form.firstname, form.lastname].filter(Boolean).join(' '), firstname: form.firstname, lastname: form.lastname, phone: form.phone, mobile: form.mobile, email: form.email });
+      return;
+    }
+    this.teamOptionsCache.delete(`${session.sessionToken}#Contact`);
+    const contactId = await this.postItem(session, 'Contact', this.contactInput(form), 'el contacto');
+    await this.postItem(session, 'Contact_Supplier', { suppliers_id: supplierId, contacts_id: contactId }, 'la relación del contacto con el proveedor');
+  }
+
+  static async updateContact(session: GLPISession, id: number, form: ContactForm): Promise<void> {
+    if (session.isMock) {
+      MOCK_SUPPLIER_CONTACTS.forEach(sp => sp.contacts.forEach(c => {
+        if (c.id === id) Object.assign(c, { ...form, name: [form.firstname, form.lastname].filter(Boolean).join(' ') });
+      }));
+      return;
+    }
+    await this.putItem(session, 'Contact', id, this.contactInput(form), 'el contacto');
+  }
+
+  private static teamOptionsCache = new Map<string, Promise<GLPIUserOption[]>>();
+
+  /**
+   * Grupos, proveedores o contactos que se pueden poner en el "Equipo" de una tarea, como en
+   * GLPI. Grupos: solo los marcados "Asignado a"; proveedores: solo activos. Sin borrados.
+   */
+  static getTeamOptions(session: GLPISession, itemtype: 'Group' | 'Supplier' | 'Contact'): Promise<GLPIUserOption[]> {
+    if (session.isMock) return Promise.resolve(MOCK_TEAM_OPTIONS[itemtype] || []);
+    const key = `${session.sessionToken}#${itemtype}`;
+    if (!this.teamOptionsCache.has(key)) {
+      const promise = this.fetchAllPages(session, itemtype).then(rows =>
+        rows
+          .filter((r: any) => !Number(r.is_deleted)
+            && (itemtype !== 'Group' || Number(r.is_assign) === 1)
+            && (itemtype !== 'Supplier' || Number(r.is_active ?? 1) === 1))
+          .map((r: any) => ({
+            id: Number(r.id),
+            name: itemtype === 'Contact' ? [r.firstname, r.name].filter(Boolean).join(' ') || `Contacto #${r.id}` : String(r.completename || r.name || `#${r.id}`),
+            login: ''
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+      );
+      promise.catch(() => this.teamOptionsCache.delete(key));
+      this.teamOptionsCache.set(key, promise);
+    }
+    return this.teamOptionsCache.get(key)!;
+  }
+
+  /** Asigna un usuario, grupo, proveedor o contacto como participante (pestaña "Equipo") de la tarea. */
+  static async addTaskParticipant(session: GLPISession, taskId: number, user: GLPIUserOption, itemtype: string = 'User'): Promise<TaskParticipant> {
+    if (session.isMock) {
+      const participant = { itemtype, id: user.id, name: user.name, rowId: Date.now() };
       (MOCK_TASK_PARTICIPANTS[taskId] ||= []).push(participant);
       return participant;
     }
@@ -1526,7 +1656,7 @@ export class GLPIService {
         'App-Token': session.appToken,
         'Session-Token': session.sessionToken
       },
-      body: JSON.stringify({ input: { projecttasks_id: taskId, itemtype: 'User', items_id: user.id } })
+      body: JSON.stringify({ input: { projecttasks_id: taskId, itemtype, items_id: user.id } })
     });
     if (!res.ok) {
       let detail = '';
@@ -1537,7 +1667,7 @@ export class GLPIService {
       throw new Error(`No se pudo asignar a ${user.name} (${res.status})${detail}`);
     }
     const created = await res.json();
-    return { itemtype: 'User', id: user.id, name: user.name, rowId: Number(created?.id) || undefined };
+    return { itemtype, id: user.id, name: user.name, rowId: Number(created?.id) || undefined };
   }
 
   /** Quita un participante de la tarea (borra su registro ProjectTaskTeam). */
@@ -2074,6 +2204,23 @@ const MOCK_USERS: GLPIUserOption[] = [
   { id: 4, name: 'Carlos Ruiz', login: 'cruiz' },
   { id: 2, name: 'Juan Pérez', login: 'jperez' }
 ];
+
+const MOCK_SUPPLIER_CONTACTS: SupplierWithContacts[] = [
+  { id: 1, name: 'Proveedor Redes SA', phone: '55 1234 5678', email: 'ventas@redes.example', website: '', contacts: [{ id: 1, name: 'Laura Méndez', firstname: 'Laura', lastname: 'Méndez', phone: '55 8765 4321', mobile: '', email: 'laura@redes.example' }] },
+  { id: 2, name: 'Soporte Externo MX', phone: '', email: '', website: '', contacts: [] }
+];
+
+const MOCK_TEAM_OPTIONS: Record<string, GLPIUserOption[]> = {
+  Group: [
+    { id: 13, name: 'Empresa > Sistemas TI', login: '' },
+    { id: 12, name: 'Empresa > Operaciones', login: '' }
+  ],
+  Supplier: [
+    { id: 1, name: 'Proveedor Redes SA', login: '' },
+    { id: 2, name: 'Soporte Externo MX', login: '' }
+  ],
+  Contact: [{ id: 1, name: 'Laura Méndez', login: '' }]
+};
 
 const MOCK_TASK_PARTICIPANTS: Record<number, TaskParticipant[]> = {
   21: [{ itemtype: 'User', id: 2, name: 'Juan Pérez', rowId: 1 }],

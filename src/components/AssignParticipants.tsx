@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { GLPISession, GLPIUserOption, TaskParticipant } from '../types/glpi';
 import { GLPIService } from '../services/glpiService';
-import { RefreshCw, Search, X, Check, Users as UsersIcon } from 'lucide-react';
+import { RefreshCw, Search, X, Check } from 'lucide-react';
 
 interface AssignParticipantsProps {
   session: GLPISession;
@@ -13,28 +13,43 @@ interface AssignParticipantsProps {
   onClose: () => void;
 }
 
-// Hoja inferior para asignar/quitar responsables (usuarios de GLPI) de una tarea.
-// Cada cambio se guarda al momento en la pestaña "Equipo" de la tarea.
+// Tipos que GLPI permite en el "Equipo" de una tarea, en el mismo orden que su formulario
+const CATEGORIES = [
+  { itemtype: 'User', label: 'Usuarios', noun: 'usuario' },
+  { itemtype: 'Group', label: 'Grupos', noun: 'grupo' },
+  { itemtype: 'Supplier', label: 'Proveedores', noun: 'proveedor' },
+  { itemtype: 'Contact', label: 'Contactos', noun: 'contacto' }
+] as const;
+type TeamItemtype = typeof CATEGORIES[number]['itemtype'];
+
+// Hoja inferior para asignar/quitar responsables de una tarea: usuarios, grupos, proveedores
+// o contactos, como en GLPI. Cada cambio se guarda al momento en la pestaña "Equipo" de la tarea.
 export const AssignParticipants: React.FC<AssignParticipantsProps> = ({
   session, taskId, taskName, participants, onChange, onClose
 }) => {
-  const [users, setUsers] = useState<GLPIUserOption[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [category, setCategory] = useState<TeamItemtype>('User');
+  const [lists, setLists] = useState<Partial<Record<TeamItemtype, GLPIUserOption[]>>>({});
   const [search, setSearch] = useState<string>('');
   const [savingUserId, setSavingUserId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const users = lists[category] || [];
+  const current = CATEGORIES.find(c => c.itemtype === category)!;
+  const noun = current.noun;
+  const plural = current.label.toLowerCase();
+  const loading = !lists[category] && !error;
 
+  // Cada lista se pide la primera vez que se abre su pestaña
   useEffect(() => {
+    if (lists[category]) return;
     let cancelled = false;
-    GLPIService.getActiveUsers(session)
-      .then(list => { if (!cancelled) setUsers(list); })
-      .catch(err => { if (!cancelled) setError(err.message || 'No se pudo cargar la lista de usuarios.'); })
-      .finally(() => { if (!cancelled) setLoading(false); });
+    (category === 'User' ? GLPIService.getActiveUsers(session) : GLPIService.getTeamOptions(session, category))
+      .then(list => { if (!cancelled) setLists(prev => ({ ...prev, [category]: list })); })
+      .catch(err => { if (!cancelled) setError(err.message || `No se pudo cargar la lista de ${plural}.`); });
     return () => { cancelled = true; };
-  }, [session]);
+  }, [session, category, lists, plural]);
 
   const assignedUser = (userId: number) =>
-    participants.find(p => p.itemtype === 'User' && p.id === userId);
+    participants.find(p => p.itemtype === category && p.id === userId);
 
   const toggleUser = async (user: GLPIUserOption) => {
     if (savingUserId !== null) return;
@@ -46,7 +61,7 @@ export const AssignParticipants: React.FC<AssignParticipantsProps> = ({
         await GLPIService.removeTaskParticipant(session, taskId, current);
         onChange(participants.filter(p => p !== current));
       } else {
-        const added = await GLPIService.addTaskParticipant(session, taskId, user);
+        const added = await GLPIService.addTaskParticipant(session, taskId, user, category);
         onChange([...participants, added]);
       }
     } catch (err: any) {
@@ -65,8 +80,6 @@ export const AssignParticipants: React.FC<AssignParticipantsProps> = ({
   // Los ya asignados primero
   const sorted = [...filtered].sort((a, b) => Number(!!assignedUser(b.id)) - Number(!!assignedUser(a.id)));
 
-  // Participantes que no son usuarios (grupos, proveedores): se muestran pero se gestionan en GLPI
-  const others = participants.filter(p => p.itemtype !== 'User');
 
   // Portal a <body>: el árbol está en un contenedor con transform que recortaría el fixed
   return createPortal(
@@ -114,6 +127,32 @@ export const AssignParticipants: React.FC<AssignParticipantsProps> = ({
           </button>
         </div>
 
+        {/* Tipo de responsable, como en GLPI */}
+        <div role="tablist" style={{ display: 'flex', gap: '4px', padding: '0 16px 8px', overflowX: 'auto' }}>
+          {CATEGORIES.map(c => {
+            const count = participants.filter(p => p.itemtype === c.itemtype).length;
+            const active = category === c.itemtype;
+            return (
+              <button
+                key={c.itemtype}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => { setCategory(c.itemtype); setSearch(''); setError(null); }}
+                style={{
+                  flexShrink: 0, padding: '6px 10px', borderRadius: '999px', cursor: 'pointer',
+                  fontSize: '0.75rem', fontWeight: 700, fontFamily: 'inherit',
+                  border: `1px solid ${active ? 'var(--primary)' : 'var(--border-color)'}`,
+                  background: active ? 'var(--primary)' : 'var(--card-bg)',
+                  color: active ? '#fff' : 'var(--text-muted)'
+                }}
+              >
+                {c.label}{count ? ` (${count})` : ''}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Búsqueda */}
         <div style={{ padding: '0 16px 8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 10px', background: 'var(--bg-main)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)' }}>
@@ -121,15 +160,10 @@ export const AssignParticipants: React.FC<AssignParticipantsProps> = ({
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Buscar usuario..."
+              placeholder={`Buscar ${noun}...`}
               style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'var(--text-main)', fontSize: '0.85rem', fontFamily: 'inherit' }}
             />
           </div>
-          {others.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '8px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-              <UsersIcon size={12} /> También asignado: {others.map(o => o.name).join(', ')} (se gestiona en GLPI)
-            </div>
-          )}
           {error && (
             <div style={{ marginTop: '8px', fontSize: '0.75rem', fontWeight: 600, color: '#dc2626' }}>{error}</div>
           )}
@@ -139,11 +173,11 @@ export const AssignParticipants: React.FC<AssignParticipantsProps> = ({
         <div style={{ flex: 1, overflowY: 'auto', padding: '0 8px 8px' }}>
           {loading ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              <RefreshCw size={14} className="spin" /> Cargando usuarios de GLPI...
+              <RefreshCw size={14} className="spin" /> Cargando {plural} de GLPI...
             </div>
           ) : sorted.length === 0 ? (
             <div style={{ padding: '16px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              No hay usuarios que coincidan.
+              No hay {plural} que coincidan.
             </div>
           ) : (
             sorted.map(user => {

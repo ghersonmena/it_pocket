@@ -4,6 +4,7 @@ import { GLPIService } from './services/glpiService';
 import { Header } from './components/Header';
 import { NavDrawer } from './components/NavDrawer';
 import { NAV_ITEMS } from './navigation';
+import { SuppliersScreen } from './components/SuppliersScreen';
 import type { TabType } from './navigation';
 import { KnowledgeScreen } from './components/KnowledgeScreen';
 import { Plus } from 'lucide-react';
@@ -363,6 +364,8 @@ export const App: React.FC = () => {
             {activeTab === 'knowledge' && (
               <KnowledgeScreen session={session} onArticleOpenChange={setArticleOpen} />
             )}
+
+            {activeTab === 'suppliers' && <SuppliersScreen session={session} />}
 
             {activeTab === 'notifications' && (
               <NotificationsScreen

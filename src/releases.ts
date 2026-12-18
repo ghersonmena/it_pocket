@@ -8,6 +8,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.8',
+    date: '2026-12-17',
+    notes: [
+      'Filtros en las tareas del proyecto: busca por nombre o clave y filtra por responsable (o sin asignar), software, módulo y estado (nuevo, en proceso o cerrado); aplican también al Gantt y al Kanban',
+      'En el árbol de tareas aparece quién solicitó cada tarea, con una mano ✋ para distinguirlo del responsable',
+      'Responsables por tipo como en GLPI: además de usuarios, ya se pueden asignar grupos, proveedores y contactos',
+      'Nueva sección Proveedores en el menú: consulta, crea y edita proveedores y sus contactos (teléfono, celular y correo), y adjunta documentos a cada proveedor, directo en GLPI'
+    ]
+  },
+  {
     version: '1.9.7',
     date: '2026-12-17',
     notes: [

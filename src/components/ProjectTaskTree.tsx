@@ -16,6 +16,9 @@ import { TaskPhotos } from './TaskPhotos';
 import { AssignParticipants } from './AssignParticipants';
 import { EditTaskSheet } from './EditTaskSheet';
 import { ElementDetailSheet } from './ElementDetailSheet';
+import { TaskTreeFilters } from './TaskTreeFilters';
+import { EMPTY_TASK_FILTERS, activeFilterCount, filterTaskTree } from './taskFilters';
+import type { TaskFilters, StateIds } from './taskFilters';
 import { 
   Folder, 
   ChevronRight, 
@@ -37,7 +40,8 @@ import {
   Monitor,
   Eye,
   Plus,
-  AppWindow
+  AppWindow,
+  Hand
 } from 'lucide-react';
 
 const stripAccents = (s: string) =>
@@ -153,6 +157,14 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
   const [projectNotesOpen, setProjectNotesOpen] = useState<boolean>(false);
   // Vista de las tareas: árbol (lista) o diagrama de Gantt
   const [taskView, setTaskView] = useState<'tree' | 'gantt' | 'kanban'>('tree');
+  // Filtros del árbol (también aplican al Gantt y al Kanban)
+  const [filters, setFilters] = useState<TaskFilters>(EMPTY_TASK_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState<boolean>(false);
+  const [stateIds, setStateIds] = useState<StateIds | null>(null);
+
+  useEffect(() => {
+    ProjectTaskService.getStateIds(session).then(setStateIds).catch(() => { /* sin catálogo: se usa el avance */ });
+  }, [session]);
 
   const showToast = (msg: string, ms = 3500) => {
     setToastMsg(msg);
@@ -364,6 +376,22 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
 
 
   const treeNodes = buildTree(flatTasks);
+  const filtering = activeFilterCount(filters) > 0;
+  const filtered = filtering ? filterTaskTree(treeNodes, filters, { participants, system: taskSystem, stateIds }) : null;
+  const visibleNodes = filtered ? filtered.nodes : treeNodes;
+
+  // Al filtrar se abren los grupos para que se vean las tareas que coinciden
+  const filtersKey = JSON.stringify(filters);
+  useEffect(() => {
+    if (!filtering) return;
+    setExpandedNodes(prev => {
+      const next = { ...prev };
+      const open = (list: ProjectTaskNode[]) => list.forEach(t => { if (t.children.length) { next[t.id] = true; open(t.children); } });
+      open(visibleNodes);
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtersKey]);
 
   // Porcentaje global = promedio de los grupos principales (cada jornada pesa igual)
   const calculateOverallProjectPercent = (): number => {
@@ -563,6 +591,14 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
                   <AppWindow size={12} style={{ flexShrink: 0 }} />
                   {[taskSystem[node.id].softwareName, taskSystem[node.id].module].filter(Boolean).join(' · ')}
+                </div>
+              )}
+
+              {/* Usuario que solicita (bloque "Sistema"): mano levantada; quien la atiende lleva la persona */}
+              {taskSystem[node.id]?.requesterName && (
+                <div title="Usuario que solicita" style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '3px', fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                  <Hand size={12} style={{ flexShrink: 0 }} aria-label="Solicita" />
+                  <span>{taskSystem[node.id].requesterName}</span>
                 </div>
               )}
 
@@ -1081,7 +1117,20 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
         </div>
       </div>
 
-      {taskView === 'tree' && treeNodes.length > 0 && (
+      {!loading && treeNodes.length > 0 && (
+        <TaskTreeFilters
+          open={filtersOpen}
+          onToggle={() => setFiltersOpen(o => !o)}
+          filters={filters}
+          onChange={setFilters}
+          participants={participants}
+          system={taskSystem}
+          shown={filtered?.matched ?? flatTasks.length}
+          total={flatTasks.length}
+        />
+      )}
+
+      {taskView === 'tree' && visibleNodes.length > 0 && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px', margin: '-4px 4px 10px' }}>
           <button
             onClick={handleExpandAll}
@@ -1189,12 +1238,16 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
         <div className="card" style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
           No hay tareas registradas para este proyecto. Toca el botón + para crear la primera.
         </div>
+      ) : visibleNodes.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+          Ninguna tarea coincide con los filtros.
+        </div>
       ) : taskView === 'gantt' ? (
-        <GanttView nodes={treeNodes} onOpenTask={id => pushView({ kind: 'task', id })} />
+        <GanttView nodes={visibleNodes} onOpenTask={id => pushView({ kind: 'task', id })} />
       ) : taskView === 'kanban' ? (
         <KanbanView
           session={session}
-          nodes={treeNodes}
+          nodes={visibleNodes}
           participants={participantsLoaded ? participants : undefined}
           updatingTaskId={updatingTaskId}
           onOpenTask={id => pushView({ kind: 'task', id })}
@@ -1203,7 +1256,7 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
         />
       ) : (
         <div>
-          {treeNodes.map(node => renderTreeNode(node))}
+          {visibleNodes.map(node => renderTreeNode(node))}
         </div>
       )}
     </div>
