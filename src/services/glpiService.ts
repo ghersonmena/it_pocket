@@ -138,10 +138,11 @@ const PROJECT_SOFTWARE_FIELD = 'softwares_id_softwarefieldtwo';
 // Campo "Etiqueta Física" del bloque "Etiqueta" en computadoras (plugin Campos adicionales)
 export const PHYSICAL_TAG_FIELD = 'etiquetafisicafield';
 
-export interface SupplierContact { id: number; name: string; firstname: string; lastname: string; phone: string; mobile: string; email: string }
-export interface SupplierWithContacts { id: number; name: string; phone: string; email: string; website: string; contacts: SupplierContact[] }
-export interface SupplierForm { name: string; phone: string; email: string; website: string }
-export interface ContactForm { firstname: string; lastname: string; phone: string; mobile: string; email: string }
+export interface SupplierContact { id: number; name: string; firstname: string; lastname: string; title: string; phone: string; phone2: string; mobile: string; email: string; comment: string }
+export interface SupplierAddress { address: string; town: string; state: string; postcode: string; country: string; comment: string }
+export interface SupplierWithContacts extends SupplierAddress { id: number; name: string; phone: string; email: string; website: string; contacts: SupplierContact[] }
+export interface SupplierForm extends SupplierAddress { name: string; phone: string; email: string; website: string }
+export interface ContactForm { firstname: string; lastname: string; title: string; phone: string; phone2: string; mobile: string; email: string; comment: string }
 
 export class GLPIService {
   private static cleanUrl(url: string): string {
@@ -1519,11 +1520,13 @@ export class GLPIService {
   /** Proveedores con sus contactos (relación Contact_Supplier de GLPI). */
   static async getSupplierContacts(session: GLPISession): Promise<SupplierWithContacts[]> {
     if (session.isMock) return structuredClone(MOCK_SUPPLIER_CONTACTS);
-    const [suppliers, contacts, links] = await Promise.all([
+    const [suppliers, contacts, links, titles] = await Promise.all([
       this.fetchAllPages(session, 'Supplier'),
       this.fetchAllPages(session, 'Contact'),
-      this.fetchAllPages(session, 'Contact_Supplier')
+      this.fetchAllPages(session, 'Contact_Supplier'),
+      this.fetchAllPages(session, 'UserTitle').catch(() => [] as any[])
     ]);
+    const titleById = new Map(titles.map((t: any) => [Number(t.id), String(t.name || '')]));
     const contactById = new Map(contacts.filter((c: any) => !Number(c.is_deleted)).map((c: any) => [Number(c.id), c]));
     return suppliers
       .filter((sp: any) => !Number(sp.is_deleted))
@@ -1533,6 +1536,12 @@ export class GLPIService {
         phone: String(sp.phonenumber || ''),
         email: String(sp.email || ''),
         website: String(sp.website || ''),
+        address: String(sp.address || ''),
+        town: String(sp.town || ''),
+        state: String(sp.state || ''),
+        postcode: String(sp.postcode || ''),
+        country: String(sp.country || ''),
+        comment: String(sp.comment || ''),
         contacts: links
           .filter((l: any) => Number(l.suppliers_id) === Number(sp.id) && contactById.has(Number(l.contacts_id)))
           .map((l: any) => {
@@ -1542,9 +1551,12 @@ export class GLPIService {
               name: [c.firstname, c.name].filter(Boolean).join(' ') || `Contacto #${c.id}`,
               firstname: String(c.firstname || ''),
               lastname: String(c.name || ''),
+              title: titleById.get(Number(c.usertitles_id)) || '',
               phone: String(c.phone || ''),
+              phone2: String(c.phone2 || ''),
               mobile: String(c.mobile || ''),
-              email: String(c.email || '')
+              email: String(c.email || ''),
+              comment: String(c.comment || '')
             };
           })
       }))
@@ -1568,14 +1580,30 @@ export class GLPIService {
     return Number(body.id);
   }
 
-  private static supplierInput = (f: SupplierForm) => ({ name: f.name.trim(), phonenumber: f.phone.trim(), email: f.email.trim(), website: f.website.trim() });
-  private static contactInput = (f: ContactForm) => ({ firstname: f.firstname.trim(), name: f.lastname.trim(), phone: f.phone.trim(), mobile: f.mobile.trim(), email: f.email.trim() });
+  private static supplierInput = (f: SupplierForm) => ({
+    name: f.name.trim(), phonenumber: f.phone.trim(), email: f.email.trim(), website: f.website.trim(),
+    address: f.address.trim(), town: f.town.trim(), state: f.state.trim(), postcode: f.postcode.trim(), country: f.country.trim(), comment: f.comment.trim()
+  });
+  private static contactInput = (f: ContactForm) => ({
+    firstname: f.firstname.trim(), name: f.lastname.trim(), phone: f.phone.trim(), phone2: f.phone2.trim(),
+    mobile: f.mobile.trim(), email: f.email.trim(), comment: f.comment.trim()
+  });
+
+  /** Puesto del contacto = catálogo "Título" (UserTitle) de GLPI: busca el nombre o lo da de alta. 0 = sin puesto. */
+  private static async userTitleId(session: GLPISession, name: string): Promise<number> {
+    const wanted = name.trim();
+    if (!wanted) return 0;
+    const norm = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const titles = await this.fetchAllPages(session, 'UserTitle');
+    const found = titles.find((t: any) => norm(String(t.name || '')) === norm(wanted));
+    return found ? Number(found.id) : this.postItem(session, 'UserTitle', { name: wanted }, 'el puesto');
+  }
 
   /** Crea un proveedor; devuelve su id. */
   static async createSupplier(session: GLPISession, form: SupplierForm): Promise<number> {
     if (session.isMock) {
       const id = Date.now();
-      MOCK_SUPPLIER_CONTACTS.push({ id, name: form.name.trim(), phone: form.phone.trim(), email: form.email.trim(), website: form.website.trim(), contacts: [] });
+      MOCK_SUPPLIER_CONTACTS.push({ id, ...form, name: form.name.trim(), contacts: [] });
       return id;
     }
     this.teamOptionsCache.delete(`${session.sessionToken}#Supplier`);
@@ -1585,7 +1613,7 @@ export class GLPIService {
   static async updateSupplier(session: GLPISession, id: number, form: SupplierForm): Promise<void> {
     if (session.isMock) {
       const sp = MOCK_SUPPLIER_CONTACTS.find(x => x.id === id);
-      if (sp) Object.assign(sp, { name: form.name.trim(), phone: form.phone.trim(), email: form.email.trim(), website: form.website.trim() });
+      if (sp) Object.assign(sp, { ...form, name: form.name.trim() });
       return;
     }
     await this.putItem(session, 'Supplier', id, this.supplierInput(form), 'el proveedor');
@@ -1595,11 +1623,12 @@ export class GLPIService {
   static async addSupplierContact(session: GLPISession, supplierId: number, form: ContactForm): Promise<void> {
     if (session.isMock) {
       const sp = MOCK_SUPPLIER_CONTACTS.find(x => x.id === supplierId);
-      sp?.contacts.push({ id: Date.now(), name: [form.firstname, form.lastname].filter(Boolean).join(' '), firstname: form.firstname, lastname: form.lastname, phone: form.phone, mobile: form.mobile, email: form.email });
+      sp?.contacts.push({ id: Date.now(), ...form, name: [form.firstname, form.lastname].filter(Boolean).join(' ') });
       return;
     }
     this.teamOptionsCache.delete(`${session.sessionToken}#Contact`);
-    const contactId = await this.postItem(session, 'Contact', this.contactInput(form), 'el contacto');
+    const usertitles_id = await this.userTitleId(session, form.title);
+    const contactId = await this.postItem(session, 'Contact', { ...this.contactInput(form), usertitles_id }, 'el contacto');
     await this.postItem(session, 'Contact_Supplier', { suppliers_id: supplierId, contacts_id: contactId }, 'la relación del contacto con el proveedor');
   }
 
@@ -1610,7 +1639,8 @@ export class GLPIService {
       }));
       return;
     }
-    await this.putItem(session, 'Contact', id, this.contactInput(form), 'el contacto');
+    const usertitles_id = await this.userTitleId(session, form.title);
+    await this.putItem(session, 'Contact', id, { ...this.contactInput(form), usertitles_id }, 'el contacto');
   }
 
   private static teamOptionsCache = new Map<string, Promise<GLPIUserOption[]>>();
@@ -2206,8 +2236,8 @@ const MOCK_USERS: GLPIUserOption[] = [
 ];
 
 const MOCK_SUPPLIER_CONTACTS: SupplierWithContacts[] = [
-  { id: 1, name: 'Proveedor Redes SA', phone: '55 1234 5678', email: 'ventas@redes.example', website: '', contacts: [{ id: 1, name: 'Laura Méndez', firstname: 'Laura', lastname: 'Méndez', phone: '55 8765 4321', mobile: '', email: 'laura@redes.example' }] },
-  { id: 2, name: 'Soporte Externo MX', phone: '', email: '', website: '', contacts: [] }
+  { id: 1, name: 'Proveedor Redes SA', phone: '55 1234 5678', email: 'ventas@redes.example', website: '', address: 'Av. Reforma 100', town: 'Ciudad de México', state: 'CDMX', postcode: '06600', country: 'México', comment: '', contacts: [{ id: 1, name: 'Laura Méndez', firstname: 'Laura', lastname: 'Méndez', title: 'Ejecutiva de cuenta', phone: '55 8765 4321', phone2: '', mobile: '', email: 'laura@redes.example', comment: '' }] },
+  { id: 2, name: 'Soporte Externo MX', phone: '', email: '', website: '', address: '', town: '', state: '', postcode: '', country: '', comment: '', contacts: [] }
 ];
 
 const MOCK_TEAM_OPTIONS: Record<string, GLPIUserOption[]> = {

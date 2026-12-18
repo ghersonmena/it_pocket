@@ -8,6 +8,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.9',
+    date: '2026-12-17',
+    notes: [
+      'Contactos de proveedores: puesto, teléfono 1 y 2, teléfono móvil y comentarios',
+      'Proveedores: dirección, ciudad, estado, código postal, país y comentarios',
+      'Proveedores: todas las tarjetas tienen el mismo alto, en el celular y en la computadora',
+      'Botones para llamar al proveedor y a sus contactos (teléfono 1, 2 y móvil): abren la app de teléfono con el número ya marcado'
+    ]
+  },
+  {
     version: '1.9.8',
     date: '2026-12-17',
     notes: [

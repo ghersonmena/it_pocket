@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, Globe, Mail, Pencil, Phone, Plus, RefreshCw, Search, Smartphone, Truck, User as UserIcon, UserPlus, X } from 'lucide-react';
+import { Briefcase, MapPin, FileText, Globe, MessageSquare, Mail, Pencil, Phone, Plus, RefreshCw, Search, Smartphone, Truck, User as UserIcon, UserPlus, X } from 'lucide-react';
 import type { GLPISession } from '../types/glpi';
 import { GLPIService } from '../services/glpiService';
 import { ItemDocuments } from './ItemDocuments';
@@ -10,8 +10,8 @@ type Editing =
   | { kind: 'supplier'; supplier?: SupplierWithContacts }
   | { kind: 'contact'; supplier: SupplierWithContacts; contact?: SupplierContact };
 
-const EMPTY_SUPPLIER: SupplierForm = { name: '', phone: '', email: '', website: '' };
-const EMPTY_CONTACT: ContactForm = { firstname: '', lastname: '', phone: '', mobile: '', email: '' };
+const EMPTY_SUPPLIER: SupplierForm = { name: '', phone: '', email: '', website: '', address: '', town: '', state: '', postcode: '', country: '', comment: '' };
+const EMPTY_CONTACT: ContactForm = { firstname: '', lastname: '', title: '', phone: '', phone2: '', mobile: '', email: '', comment: '' };
 
 // Proveedores de GLPI con sus contactos: consultar, crear y editar
 export const SuppliersScreen: React.FC<{ session: GLPISession }> = ({ session }) => {
@@ -43,7 +43,33 @@ export const SuppliersScreen: React.FC<{ session: GLPISession }> = ({ session })
 
   const norm = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const q = norm(search.trim());
-  const shown = (list || []).filter(s => !q || norm(`${s.name} ${s.email} ${s.phone} ${s.contacts.map(c => `${c.name} ${c.email} ${c.phone} ${c.mobile}`).join(' ')}`).includes(q));
+  const shown = (list || []).filter(s => !q || norm(`${s.name} ${s.email} ${s.phone} ${s.town} ${s.state} ${s.contacts.map(c => `${c.name} ${c.title} ${c.email} ${c.phone} ${c.phone2} ${c.mobile}`).join(' ')}`).includes(q));
+
+  // Botón que abre la app de teléfono con el número ya marcado (tel:, solo dígitos y +)
+  const callButtons = (phones: [string, string][]) => {
+    const list = phones.filter(([, n]) => n.trim());
+    if (!list.length) return null;
+    return (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', margin: '4px 0 2px' }}>
+        {list.map(([label, number]) => (
+          <a
+            key={label}
+            href={`tel:${number.replace(/[^\d+]/g, '')}`}
+            aria-label={`Llamar a ${number}`}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '7px 12px', borderRadius: '999px',
+              background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#059669',
+              fontSize: '0.78rem', fontWeight: 700, textDecoration: 'none', whiteSpace: 'nowrap'
+            }}
+          >
+            {label === 'Móvil' ? <Smartphone size={14} /> : <Phone size={14} />}
+            <span>{label}</span>
+            <span style={{ fontWeight: 600, opacity: 0.85 }}>{number}</span>
+          </a>
+        ))}
+      </div>
+    );
+  };
 
   const line = (icon: React.ReactNode, text: string, href?: string) => text ? (
     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
@@ -85,7 +111,7 @@ export const SuppliersScreen: React.FC<{ session: GLPISession }> = ({ session })
       ) : shown.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>No hay proveedores que coincidan.</div>
       ) : (
-        <div className="card-grid">
+        <div className="card-grid card-grid--equal">
           {shown.map(s => (
             <div key={s.id} className="card" style={{ marginBottom: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
@@ -96,9 +122,15 @@ export const SuppliersScreen: React.FC<{ session: GLPISession }> = ({ session })
                 </button>
               </div>
               <div style={{ display: 'grid', gap: '3px', marginBottom: '10px' }}>
-                {line(<Phone size={13} />, s.phone, s.phone ? `tel:${s.phone}` : undefined)}
+                {callButtons([['Llamar', s.phone]])}
                 {line(<Mail size={13} />, s.email, s.email ? `mailto:${s.email}` : undefined)}
                 {line(<Globe size={13} />, s.website)}
+                {line(<MapPin size={13} />, [s.address, [s.postcode, s.town].filter(Boolean).join(' '), s.state, s.country].filter(Boolean).join(', '))}
+                {s.comment && (
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', fontSize: '0.76rem', color: 'var(--text-muted)', whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
+                    <MessageSquare size={13} style={{ flexShrink: 0, marginTop: '2px' }} /><span>{s.comment}</span>
+                  </div>
+                )}
               </div>
               <button
                 type="button"
@@ -140,9 +172,14 @@ export const SuppliersScreen: React.FC<{ session: GLPISession }> = ({ session })
                           <Pencil size={13} />
                         </button>
                       </div>
-                      {line(<Phone size={13} />, c.phone, c.phone ? `tel:${c.phone}` : undefined)}
-                      {line(<Smartphone size={13} />, c.mobile, c.mobile ? `tel:${c.mobile}` : undefined)}
+                      {line(<Briefcase size={13} />, c.title)}
+                      {callButtons([['Tel. 1', c.phone], ['Tel. 2', c.phone2], ['Móvil', c.mobile]])}
                       {line(<Mail size={13} />, c.email, c.email ? `mailto:${c.email}` : undefined)}
+                      {c.comment && (
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', fontSize: '0.76rem', color: 'var(--text-muted)', whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
+                          <MessageSquare size={13} style={{ flexShrink: 0, marginTop: '2px' }} /><span>{c.comment}</span>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -160,9 +197,15 @@ export const SuppliersScreen: React.FC<{ session: GLPISession }> = ({ session })
             { key: 'name', label: 'Nombre', required: true, placeholder: 'Ej. HITECHS' },
             { key: 'phone', label: 'Teléfono', type: 'tel' },
             { key: 'email', label: 'Correo', type: 'email' },
-            { key: 'website', label: 'Sitio web', placeholder: 'https://...' }
+            { key: 'website', label: 'Sitio web', placeholder: 'https://...' },
+            { key: 'address', label: 'Dirección', type: 'textarea' },
+            { key: 'town', label: 'Ciudad' },
+            { key: 'state', label: 'Estado' },
+            { key: 'postcode', label: 'Código postal' },
+            { key: 'country', label: 'País' },
+            { key: 'comment', label: 'Comentarios', type: 'textarea' }
           ]}
-          initial={editing.supplier ? { name: editing.supplier.name, phone: editing.supplier.phone, email: editing.supplier.email, website: editing.supplier.website } : EMPTY_SUPPLIER}
+          initial={editing.supplier ? (({ id: _id, contacts: _c, ...form }) => form)(editing.supplier) : EMPTY_SUPPLIER}
           onClose={() => setEditing(null)}
           onSave={async values => {
             const form = values as unknown as SupplierForm;
@@ -184,11 +227,17 @@ export const SuppliersScreen: React.FC<{ session: GLPISession }> = ({ session })
           fields={[
             { key: 'firstname', label: 'Nombre', placeholder: 'Ej. Zully Janeth' },
             { key: 'lastname', label: 'Apellidos', required: true, placeholder: 'Ej. Altamirano Rangel' },
-            { key: 'phone', label: 'Teléfono', type: 'tel' },
-            { key: 'mobile', label: 'Celular', type: 'tel' },
-            { key: 'email', label: 'Correo', type: 'email' }
+            { key: 'title', label: 'Puesto', placeholder: 'Ej. Ejecutivo de cuenta' },
+            { key: 'phone', label: 'Teléfono 1', type: 'tel' },
+            { key: 'phone2', label: 'Teléfono 2', type: 'tel' },
+            { key: 'mobile', label: 'Teléfono móvil', type: 'tel' },
+            { key: 'email', label: 'Correo', type: 'email' },
+            { key: 'comment', label: 'Comentarios', type: 'textarea' }
           ]}
-          initial={editing.contact ? { firstname: editing.contact.firstname, lastname: editing.contact.lastname, phone: editing.contact.phone, mobile: editing.contact.mobile, email: editing.contact.email } : EMPTY_CONTACT}
+          initial={editing.contact ? {
+            firstname: editing.contact.firstname, lastname: editing.contact.lastname, title: editing.contact.title, phone: editing.contact.phone,
+            phone2: editing.contact.phone2, mobile: editing.contact.mobile, email: editing.contact.email, comment: editing.contact.comment
+          } : EMPTY_CONTACT}
           onClose={() => setEditing(null)}
           onSave={async values => {
             const form = values as unknown as ContactForm;
@@ -258,16 +307,29 @@ const FormSheet: React.FC<{
         {fields.map(f => (
           <div key={f.key} className="form-group">
             <label className="form-label" htmlFor={`fs-${f.key}`}>{f.label}{f.required ? ' *' : ''}</label>
-            <input
-              id={`fs-${f.key}`}
-              className="form-input"
-              type={f.type || 'text'}
-              value={values[f.key] || ''}
-              placeholder={f.placeholder}
-              onChange={e => setValues(v => ({ ...v, [f.key]: e.target.value }))}
-              disabled={saving}
-              style={{ paddingLeft: '12px' }}
-            />
+            {f.type === 'textarea' ? (
+              <textarea
+                id={`fs-${f.key}`}
+                className="form-input"
+                rows={3}
+                value={values[f.key] || ''}
+                placeholder={f.placeholder}
+                onChange={e => setValues(v => ({ ...v, [f.key]: e.target.value }))}
+                disabled={saving}
+                style={{ paddingLeft: '12px', resize: 'vertical', fontFamily: 'inherit' }}
+              />
+            ) : (
+              <input
+                id={`fs-${f.key}`}
+                className="form-input"
+                type={f.type || 'text'}
+                value={values[f.key] || ''}
+                placeholder={f.placeholder}
+                onChange={e => setValues(v => ({ ...v, [f.key]: e.target.value }))}
+                disabled={saving}
+                style={{ paddingLeft: '12px' }}
+              />
+            )}
           </div>
         ))}
         {error && <div style={{ marginBottom: '10px', fontSize: '0.78rem', fontWeight: 600, color: '#dc2626' }}>{error}</div>}
