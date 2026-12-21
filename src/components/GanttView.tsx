@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ProjectTaskNode } from '../types/glpi';
 import { ChevronRight, ChevronDown } from 'lucide-react';
 
@@ -65,6 +66,41 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
   const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
   const [now] = useState<number>(() => Date.now());
+
+  // Nombre completo flotante: al pasar el mouse (compu) o al dejar el dedo presionado (teléfono)
+  const [tip, setTip] = useState<{ node: ProjectTaskNode; x: number; y: number; below: boolean } | null>(null);
+  const pressTimer = useRef<number | undefined>(undefined);
+  const longPressed = useRef<boolean>(false);
+  const showTip = (node: ProjectTaskNode, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const below = r.bottom < window.innerHeight - 140; // si no cabe abajo, va arriba del nombre
+    setTip({ node, x: r.left, y: below ? r.bottom + 6 : r.top - 6, below });
+  };
+  const hideTip = () => setTip(null);
+  const tipHandlers = (node: ProjectTaskNode) => ({
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => showTip(node, e.currentTarget),
+    onMouseLeave: hideTip,
+    onFocus: (e: React.FocusEvent<HTMLElement>) => showTip(node, e.currentTarget),
+    onBlur: hideTip,
+    onTouchStart: (e: React.TouchEvent<HTMLElement>) => {
+      const el = e.currentTarget;
+      longPressed.current = false;
+      window.clearTimeout(pressTimer.current);
+      pressTimer.current = window.setTimeout(() => { longPressed.current = true; showTip(node, el); }, 450);
+    },
+    onTouchMove: () => window.clearTimeout(pressTimer.current),
+    onTouchEnd: () => {
+      window.clearTimeout(pressTimer.current);
+      if (longPressed.current) window.setTimeout(hideTip, 2500);
+    },
+    onContextMenu: (e: React.MouseEvent) => { if (longPressed.current) e.preventDefault(); }
+  });
+  // Tras dejar presionado no se abre la tarea al soltar
+  const openUnlessLongPress = (id: number) => {
+    if (longPressed.current) { longPressed.current = false; return; }
+    onOpenTask(id);
+  };
+  useEffect(() => () => window.clearTimeout(pressTimer.current), []);
 
   // El proyecto como una tarea más: previsto = de la primera tarea a la última; real = desde que
   // empezó y, si todo está concluido, hasta la última fecha real
@@ -366,6 +402,7 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
 
       <div
         ref={scrollRef}
+        onScroll={tip ? hideTip : undefined}
         style={{
           position: 'relative', overflow: 'auto', maxHeight: '62dvh', borderRadius: '16px', border: '1px solid var(--border-color)',
           background: 'var(--card-bg)', overscrollBehavior: 'contain'
@@ -414,7 +451,7 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
             <div style={{ position: 'relative', display: 'flex', height: ROW_H, borderBottom: '2px solid var(--border-color)', background: 'rgba(245, 165, 36, 0.06)' }}>
               <div style={{ position: 'sticky', left: 0, zIndex: 2, width: NAME_W, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 4, padding: '0 6px 0 8px', boxSizing: 'border-box', background: 'var(--card-bg)', borderRight: '1px solid var(--border-color)' }}>
                 <span style={{ fontSize: '0.56rem', fontWeight: 800, letterSpacing: '0.05em', color: 'var(--brand-graphite)', background: 'var(--brand-amber)', borderRadius: 4, padding: '1px 4px', flexShrink: 0 }}>PROY</span>
-                <span title={projectNode.name} style={{ flex: 1, minWidth: 0, fontSize: '0.72rem', lineHeight: 1.2, fontWeight: 800, color: 'var(--text-main)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                <span tabIndex={0} {...tipHandlers(projectNode)} style={{ flex: 1, cursor: 'default', outline: 'none', minWidth: 0, fontSize: '0.72rem', lineHeight: 1.2, fontWeight: 800, color: 'var(--text-main)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                   {projectNode.name}
                 </span>
               </div>
@@ -436,8 +473,10 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
                   ) : <span style={{ width: 18, flexShrink: 0 }} />}
                   <button
                     type="button"
-                    onClick={() => onOpenTask(node.id)}
+                    onClick={() => openUnlessLongPress(node.id)}
+                    {...tipHandlers(node)}
                     style={{
+                      WebkitTouchCallout: 'none', userSelect: 'none',
                       flex: 1, minWidth: 0, padding: 0, border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer',
                       fontSize: '0.72rem', lineHeight: 1.2, fontWeight: isParent ? 800 : 600,
                       color: done ? '#059669' : 'var(--text-main)',
@@ -460,6 +499,26 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
           })}
         </div>
       </div>
+
+      {tip && createPortal(
+        <div
+          role="tooltip"
+          style={{
+            position: 'fixed', left: Math.max(8, Math.min(tip.x, window.innerWidth - 308)), top: tip.y,
+            transform: tip.below ? undefined : 'translateY(-100%)', zIndex: 1000, width: 'max-content', maxWidth: 'min(300px, calc(100vw - 16px))',
+            padding: '8px 10px', borderRadius: '10px', background: 'var(--brand-graphite)', color: '#fff',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.28)', pointerEvents: 'none', fontSize: '0.78rem', lineHeight: 1.35
+          }}
+        >
+          <div style={{ fontWeight: 800 }}>{tip.node.name}</div>
+          <div style={{ marginTop: '3px', fontSize: '0.68rem', fontWeight: 600, opacity: 0.8 }}>
+            {tip.node.percent_done}% · {tip.node.plan_start_date
+              ? `Previsto: ${fullDate(toTime(tip.node.plan_start_date)!)} → ${fullDate(toTime(tip.node.plan_end_date || tip.node.plan_start_date)!)}`
+              : 'Sin fechas previstas'}
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Leyenda */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', marginTop: '10px', fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>

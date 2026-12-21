@@ -1,4 +1,7 @@
 import React, { useState } from 'react';
+import type { CalendarItem } from './calendarItems';
+import { itemsOnDay } from './calendarItems';
+import { DayTaskList } from './DayTaskList';
 import { CalendarRange, ChevronLeft, ChevronRight, RefreshCw, Save, X } from 'lucide-react';
 
 interface TaskCalendarProps {
@@ -10,6 +13,9 @@ interface TaskCalendarProps {
   inProgress?: boolean;
   // Si se da, se pueden fijar las fechas previstas tocando los días (valores "YYYY-MM-DDTHH:MM")
   onSavePlan?: (start: string, end: string) => Promise<void>;
+  // Los demás hitos del proyecto: se marca cuántos caen en cada día y al tocarlo se listan
+  others?: CalendarItem[];
+  onOpenTask?: (taskId: number) => void;
 }
 
 const PLAN = 'var(--brand-amber)';
@@ -39,7 +45,8 @@ const within = (t: number, a: number | null, b: number | null) => a !== null && 
 
 // Calendario mensual de una tarea: marca el inicio y fin previstos (ámbar) y reales (verde), y
 // sombrea los días entre uno y otro. Se abre en el mes de la primera fecha que tenga.
-export const TaskCalendar: React.FC<TaskCalendarProps> = ({ planStart, planEnd, realStart, realEnd, inProgress, onSavePlan }) => {
+export const TaskCalendar: React.FC<TaskCalendarProps> = ({ planStart, planEnd, realStart, realEnd, inProgress, onSavePlan, others, onOpenTask }) => {
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
   // Fijar fechas previstas tocando los días: primero el inicio, luego el fin
   const [picking, setPicking] = useState<boolean>(false);
   const [target, setTarget] = useState<'start' | 'end'>('start');
@@ -116,6 +123,12 @@ export const TaskCalendar: React.FC<TaskCalendarProps> = ({ planStart, planEnd, 
     } finally {
       setSaving(false);
     }
+  };
+
+  const clickable = picking || !!others;
+  const tapDay = (t: number) => {
+    if (others) setSelectedDay(t);
+    if (picking) pickDay(t);
   };
 
   const navBtn: React.CSSProperties = {
@@ -211,17 +224,21 @@ export const TaskCalendar: React.FC<TaskCalendarProps> = ({ planStart, planEnd, 
             sameDay(toDay(realEnd), t) && { label: 'FR', color: REAL, filled: true, title: 'Fin real' }
           ].filter(Boolean) as { label: string; color: string; filled: boolean; title: string }[];
           const isToday = t === today;
+          const busy = others ? itemsOnDay(others, t).length : 0;
           return (
             <div
               key={t}
               title={marks.map(m => m.title).join(' · ') || undefined}
-              role={picking ? 'button' : undefined}
-              tabIndex={picking ? 0 : undefined}
-              aria-label={picking ? `Elegir ${new Date(t).toLocaleDateString('es-MX', { day: 'numeric', month: 'long' })} como ${target === 'start' ? 'inicio' : 'fin'} previsto` : undefined}
-              onClick={picking && !saving ? () => pickDay(t) : undefined}
-              onKeyDown={picking ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickDay(t); } } : undefined}
+              role={clickable ? 'button' : undefined}
+              tabIndex={clickable ? 0 : undefined}
+              aria-label={picking
+                ? `Elegir ${new Date(t).toLocaleDateString('es-MX', { day: 'numeric', month: 'long' })} como ${target === 'start' ? 'inicio' : 'fin'} previsto`
+                : clickable ? `Ver tareas del ${new Date(t).toLocaleDateString('es-MX', { day: 'numeric', month: 'long' })}` : undefined}
+              onClick={clickable && !saving ? () => tapDay(t) : undefined}
+              onKeyDown={clickable ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tapDay(t); } } : undefined}
               style={{
-                cursor: picking ? 'pointer' : undefined,
+                cursor: clickable ? 'pointer' : undefined,
+                outline: selectedDay === t ? '2px solid var(--text-main)' : undefined, outlineOffset: '-1px',
                 position: 'relative', minHeight: '44px', padding: '3px 2px', borderRadius: '8px', boxSizing: 'border-box',
                 border: isToday ? '1.5px solid var(--primary)' : '1px solid var(--border-color)',
                 background: inPlan && inReal
@@ -232,6 +249,14 @@ export const TaskCalendar: React.FC<TaskCalendarProps> = ({ planStart, planEnd, 
               <div style={{ textAlign: 'center', fontSize: '0.74rem', fontWeight: isToday ? 900 : 700, color: isToday ? 'var(--primary)' : 'var(--text-main)' }}>
                 {new Date(t).getDate()}
               </div>
+              {busy > 0 && (
+                <span
+                  title={`${busy} ${busy === 1 ? 'otra tarea' : 'otras tareas'} este día`}
+                  style={{ position: 'absolute', top: 2, right: 2, minWidth: 13, height: 13, padding: '0 3px', boxSizing: 'border-box', borderRadius: 7, background: '#6366f1', color: '#fff', fontSize: '0.52rem', fontWeight: 900, lineHeight: '13px', textAlign: 'center' }}
+                >
+                  {busy}
+                </span>
+              )}
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '2px', marginTop: '2px' }}>
                 {marks.map(m => (
                   <span
@@ -256,7 +281,11 @@ export const TaskCalendar: React.FC<TaskCalendarProps> = ({ planStart, planEnd, 
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}><span style={{ width: 14, height: 10, borderRadius: 3, background: 'rgba(245, 165, 36, 0.3)' }} />Previsto (IP inicio · FP fin)</span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}><span style={{ width: 14, height: 10, borderRadius: 3, background: 'rgba(16, 185, 129, 0.3)' }} />Real (IR inicio · FR fin)</span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}><span style={{ width: 12, height: 12, borderRadius: 3, border: '1.5px solid var(--primary)' }} />Hoy</span>
+        {others && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}><span style={{ width: 13, height: 13, borderRadius: 7, background: '#6366f1' }} />Otras tareas ese día (tócalo para verlas)</span>}
       </div>
+      {others && selectedDay !== null && (
+        <DayTaskList day={selectedDay} items={itemsOnDay(others, selectedDay)} title="Otras tareas" onOpenTask={onOpenTask} />
+      )}
       {!hasDates && (
         <div style={{ marginTop: '8px', fontSize: '0.76rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
           Esta tarea aún no tiene fechas previstas ni se ha iniciado.

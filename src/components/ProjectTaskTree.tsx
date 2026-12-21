@@ -11,6 +11,8 @@ import { TaskDetailView } from './TaskDetailView';
 import { GanttView } from './GanttView';
 import { SwipeToComplete } from './SwipeToComplete';
 import { KanbanView } from './KanbanView';
+import { ProjectCalendarView } from './ProjectCalendarView';
+import { buildCalendarItems, countUndated } from './calendarItems';
 import { TaskNotes } from './TaskNotes';
 import { TaskPhotos } from './TaskPhotos';
 import { AssignParticipants } from './AssignParticipants';
@@ -156,7 +158,7 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
   const popView = () => setViewStack(stack => stack.slice(0, -1));
   const [projectNotesOpen, setProjectNotesOpen] = useState<boolean>(false);
   // Vista de las tareas: árbol (lista) o diagrama de Gantt
-  const [taskView, setTaskView] = useState<'tree' | 'gantt' | 'kanban'>('tree');
+  const [taskView, setTaskView] = useState<'tree' | 'gantt' | 'kanban' | 'calendar'>('tree');
   // Filtros del árbol (también aplican al Gantt y al Kanban)
   const [filters, setFilters] = useState<TaskFilters>(EMPTY_TASK_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState<boolean>(false);
@@ -983,6 +985,7 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
           onAssign={node => setAssigningNode(node)}
           onViewElement={node => setViewingElements({ elements: [taskElements[node.id]], name: node.name })}
           onSaved={async () => { await fetchTasks(true); onTasksChanged?.(); }}
+          calendarItems={buildCalendarItems(treeNodes, taskSystem)}
         />
       </>
     ) : (
@@ -1176,13 +1179,13 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
       )}
 
       {/* Barra de Controles para Expandir/Colapsar todo */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', padding: '0 4px' }}>
-        <h4 style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-main)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '12px', padding: '0 4px' }}>
+        <h4 style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
           Tareas del proyecto ({treeNodes.length})
         </h4>
 
         <div style={{ display: 'flex', gap: '2px', padding: '3px', background: 'var(--bg-main)', border: '1px solid var(--border-color)', borderRadius: '10px' }}>
-          {([['tree', 'Árbol'], ['gantt', 'Gantt'], ['kanban', 'Kanban']] as const).map(([key, label]) => (
+          {([['tree', 'Árbol'], ['gantt', 'Gantt'], ['kanban', 'Kanban'], ['calendar', 'Calendario']] as const).map(([key, label]) => (
             <button
               key={key}
               type="button"
@@ -1327,6 +1330,8 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
         </div>
       ) : taskView === 'gantt' ? (
         <GanttView nodes={visibleNodes} onOpenTask={id => pushView({ kind: 'task', id })} project={{ name: projectName, percent: overallPercent, nodes: treeNodes }} />
+      ) : taskView === 'calendar' ? (
+        <ProjectCalendarView items={buildCalendarItems(visibleNodes, taskSystem)} undated={countUndated(visibleNodes)} onOpenTask={id => pushView({ kind: 'task', id })} />
       ) : taskView === 'kanban' ? (
         <KanbanView
           session={session}

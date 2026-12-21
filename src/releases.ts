@@ -8,6 +8,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.14',
+    date: '2026-12-21',
+    notes: [
+      'Gantt: al pasar el mouse sobre el nombre de una tarea (o dejar el dedo presionado en el teléfono) se ve el nombre completo con su avance y fechas previstas',
+      'Calendario de la tarea: cada día marca cuántas otras tareas del proyecto caen ahí y al tocarlo se listan, para elegir fechas sin encimar actividades',
+      'Proyecto: nueva vista Calendario junto a Árbol, Gantt y Kanban, con las tareas de cada día (respeta los filtros)'
+    ]
+  },
+  {
     version: '1.9.13',
     date: '2026-12-21',
     notes: [

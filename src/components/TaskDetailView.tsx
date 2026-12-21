@@ -8,6 +8,7 @@ import { TaskNotes } from './TaskNotes';
 import { TaskPhotos } from './TaskPhotos';
 import { ItemDocuments } from './ItemDocuments';
 import { TaskCalendar } from './TaskCalendar';
+import type { CalendarItem } from './calendarItems';
 import {
   ArrowLeft, Flag, ListTree, Pencil, Plus, CheckCircle2, Square, RefreshCw, UserPlus, User as UserIcon,
   Eye, ChevronRight, Save, X, CalendarPlus, CalendarCheck, MessageSquare, Camera, FileText, Play
@@ -30,6 +31,8 @@ interface TaskDetailViewProps {
   onAssign: (node: ProjectTaskNode) => void;
   onViewElement: (node: ProjectTaskNode) => void;
   onSaved: () => Promise<void>;
+  // Los demás hitos del proyecto, para verlos en el calendario de la tarea
+  calendarItems?: CalendarItem[];
 }
 
 type DetailTab = 'notes' | 'photos' | 'documents';
@@ -62,7 +65,7 @@ const sectionTitle: React.CSSProperties = {
 // descripción, responsables, activo relacionado, subtareas, notas, fotos y documentos.
 export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   session, node, backLabel, participants, system, hasElement, completing,
-  onBack, onOpenTask, onAddSubtask, onComplete, onStart, onAssign, onViewElement, onSaved
+  onBack, onOpenTask, onAddSubtask, onComplete, onStart, onAssign, onViewElement, onSaved, calendarItems
 }) => {
   const isMilestone = node.children.length === 0;
   const isDone = node.percent_done >= 100;
@@ -318,6 +321,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             realStart={node.real_start_date}
             realEnd={realEnd}
             inProgress={isStarted && !isDone}
+            others={calendarItems?.filter(i => i.id !== node.id)}
+            onOpenTask={onOpenTask}
             // Solo los hitos: las tareas con subtareas calculan sus fechas
             onSavePlan={isMilestone ? async (start, end) => { await ProjectTaskService.setPlanDates(session, node, start, end); await onSaved(); } : undefined}
           />

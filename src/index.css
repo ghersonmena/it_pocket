@@ -563,3 +563,11 @@ body {
 @media (hover: hover) and (pointer: fine) {
   .desktop-shell .card-interactive:hover { box-shadow: var(--shadow-lg); border-color: rgba(245, 165, 36, 0.45); }
 }
+
+/* Calendario del proyecto: puntos en el teléfono, nombres de las tareas en pantallas anchas */
+.project-cal-cell { min-height: 50px; }
+@media (min-width: 640px) {
+  .project-cal-cell { min-height: 96px; }
+  .project-cal-dots { display: none !important; }
+  .project-cal-chips { display: flex !important; }
+}
