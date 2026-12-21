@@ -10,15 +10,16 @@ export interface TaskFilters {
   status: TaskStatusFilter;
   // 'none' = hitos sin fechas previstas que tampoco se han iniciado
   dates: '' | 'none';
+  blocked: boolean; // solo "Tarea con Bloqueo"
 }
 
 /** Filtro de responsable: tareas sin responsable (solo las que no tienen subtareas). */
 export const UNASSIGNED = '__none__';
 
-export const EMPTY_TASK_FILTERS: TaskFilters = { text: '', responsible: '', software: '', module: '', status: '', dates: '' };
+export const EMPTY_TASK_FILTERS: TaskFilters = { text: '', responsible: '', software: '', module: '', status: '', dates: '', blocked: false };
 
 export const activeFilterCount = (f: TaskFilters): number =>
-  [f.text.trim(), f.responsible, f.software, f.module, f.status, f.dates].filter(Boolean).length;
+  [f.text.trim(), f.responsible, f.software, f.module, f.status, f.dates, f.blocked].filter(Boolean).length;
 
 export const participantKey = (p: TaskParticipant) => `${p.itemtype}-${p.id}`;
 export const normalize = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -55,6 +56,7 @@ export const filterTaskTree = (nodes: ProjectTaskNode[], f: TaskFilters, ctx: Fi
     if (f.software && sys?.softwareName !== f.software) return false;
     if (f.module && normalize(sys?.module || '') !== normalize(f.module)) return false;
     if (f.status && taskStatus(n, ctx.stateIds) !== f.status) return false;
+    if (f.blocked && !sys?.blocked) return false;
     // Las tareas con subtareas calculan sus fechas: solo cuentan los hitos
     if (f.dates === 'none' && (n.children.length || n.plan_start_date || n.plan_end_date || n.real_start_date)) return false;
     return true;

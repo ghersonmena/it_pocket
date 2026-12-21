@@ -132,6 +132,7 @@ const TASK_SYSTEM_ITEMTYPE = 'PluginFieldsProjecttasksistema';
 const TASK_SOFTWARE_FIELD = 'softwares_id_softwarefield';
 const TASK_MODULE_FIELD = 'modulofield';
 const TASK_KEY_FIELD = 'clavedetareadeproyectofield';
+const TASK_BLOCKED_FIELD = 'stopperproyectofield'; // Sí/No: "Tarea con Bloqueo"
 const TASK_REQUESTER_FIELD = 'users_id_usuariosolicitafield';
 const PROJECT_SYSTEM_ITEMTYPE = 'PluginFieldsProjectsistemaenproyecto';
 const PROJECT_SOFTWARE_FIELD = 'softwares_id_softwarefieldtwo';
@@ -1855,7 +1856,7 @@ export class GLPIService {
   /** Bloque "Sistema" por tarea (key: id de tarea): software, módulo y quién la solicitó. */
   static async getTaskSystemFields(session: GLPISession, taskIds: number[]): Promise<Record<number, TaskSystemFields>> {
     const wanted = new Set(taskIds);
-    const raw: Record<number, { key: string; softwareId: number; module: string; requesterId: number }> = {};
+    const raw: Record<number, { key: string; blocked: boolean; softwareId: number; module: string; requesterId: number }> = {};
     if (session.isMock) {
       Object.entries(MOCK_TASK_SYSTEM).forEach(([taskId, row]) => { if (wanted.has(Number(taskId))) raw[Number(taskId)] = { ...row }; });
     } else {
@@ -1865,6 +1866,7 @@ export class GLPIService {
         if (row.itemtype !== 'ProjectTask' || !wanted.has(taskId)) return;
         raw[taskId] = {
           key: String(row[TASK_KEY_FIELD] || '').trim(),
+          blocked: Number(row[TASK_BLOCKED_FIELD]) === 1,
           softwareId: Number(row[TASK_SOFTWARE_FIELD]) || 0,
           module: String(row[TASK_MODULE_FIELD] || '').trim(),
           requesterId: Number(row[TASK_REQUESTER_FIELD]) || 0
@@ -1891,14 +1893,24 @@ export class GLPIService {
     return result;
   }
 
-  /** Guarda el bloque "Sistema" de una tarea. */
-  static async saveTaskSystemFields(session: GLPISession, taskId: number, fields: Pick<TaskSystemFields, 'key' | 'softwareId' | 'module' | 'requesterId'>): Promise<void> {
+  /** Marca o quita "Tarea con Bloqueo" (solo ese campo; los demás del bloque Sistema no cambian). */
+  static async saveTaskBlocked(session: GLPISession, taskId: number, blocked: boolean): Promise<void> {
     if (session.isMock) {
-      MOCK_TASK_SYSTEM[taskId] = { key: fields.key.trim(), softwareId: fields.softwareId, module: fields.module.trim(), requesterId: fields.requesterId };
+      MOCK_TASK_SYSTEM[taskId] = { ...(MOCK_TASK_SYSTEM[taskId] || { key: '', softwareId: 0, module: '', requesterId: 0 }), blocked };
+      return;
+    }
+    await this.putItem(session, 'ProjectTask', taskId, { [TASK_BLOCKED_FIELD]: blocked ? 1 : 0 }, 'el bloqueo de la tarea');
+  }
+
+  /** Guarda el bloque "Sistema" de una tarea. */
+  static async saveTaskSystemFields(session: GLPISession, taskId: number, fields: Pick<TaskSystemFields, 'key' | 'blocked' | 'softwareId' | 'module' | 'requesterId'>): Promise<void> {
+    if (session.isMock) {
+      MOCK_TASK_SYSTEM[taskId] = { key: fields.key.trim(), blocked: fields.blocked, softwareId: fields.softwareId, module: fields.module.trim(), requesterId: fields.requesterId };
       return;
     }
     await this.putItem(session, 'ProjectTask', taskId, {
       [TASK_KEY_FIELD]: fields.key.trim(),
+      [TASK_BLOCKED_FIELD]: fields.blocked ? 1 : 0,
       [TASK_SOFTWARE_FIELD]: fields.softwareId,
       [TASK_MODULE_FIELD]: fields.module.trim(),
       [TASK_REQUESTER_FIELD]: fields.requesterId
@@ -2211,9 +2223,10 @@ const MOCK_SOFTWARE: { id: number; label: string }[] = [
   { id: 4, label: 'Microsoft Office 365' }
 ];
 const MOCK_PROJECT_SOFTWARE: Record<number, number> = { 2: 1 };
-const MOCK_TASK_SYSTEM: Record<number, { key: string; softwareId: number; module: string; requesterId: number }> = {
-  10: { key: 'CG-01', softwareId: 1, module: 'Control de Garantías', requesterId: 3 },
-  11: { key: 'CG-02', softwareId: 1, module: 'Control de Garantías', requesterId: 3 }
+const MOCK_TASK_SYSTEM: Record<number, { key: string; blocked: boolean; softwareId: number; module: string; requesterId: number }> = {
+  10: { key: 'CG-01', blocked: false, softwareId: 1, module: 'Control de Garantías', requesterId: 3 },
+  11: { key: 'CG-02', blocked: false, softwareId: 1, module: 'Control de Garantías', requesterId: 3 },
+  25: { key: 'CG-07', blocked: true, softwareId: 1, module: 'Control de Garantías', requesterId: 4 }
 };
 
 const MOCK_PROJECT_ELEMENTS: Record<number, LinkedElement[]> = {

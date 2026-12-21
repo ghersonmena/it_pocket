@@ -620,6 +620,7 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
                     🚩 HITO
                   </span>
                 )}
+                {taskSystem[node.id]?.blocked && <span className="badge" style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(220, 38, 38, 0.1)', color: '#dc2626', border: '1px solid rgba(220, 38, 38, 0.35)', fontWeight: 800 }}>⛔ Tarea con Bloqueo</span>}
               </div>
 
               {/* Software y módulo de la tarea (bloque "Sistema") */}
@@ -1098,6 +1099,25 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
             </button>
           )}
         />
+
+        {/* Stoppers: tareas marcadas "Tarea con Bloqueo" (tocar para verlas filtradas) */}
+        {(() => {
+          const blocked = flatTasks.filter(t => taskSystem[t.id]?.blocked).length;
+          if (!blocked) return null;
+          return (
+            <button
+              type="button"
+              onClick={() => { setTaskView('tree'); setFilters({ ...EMPTY_TASK_FILTERS, blocked: true }); }}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px', margin: '0 0 10px', padding: '6px 10px', borderRadius: '10px',
+                border: '1px solid rgba(220, 38, 38, 0.4)', background: 'rgba(220, 38, 38, 0.08)', color: '#dc2626',
+                fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer'
+              }}
+            >
+              ⛔ {blocked} {blocked === 1 ? 'tarea con bloqueo' : 'tareas con bloqueo'} · Ver
+            </button>
+          );
+        })()}
 
         {projectElements.length > 0 && (
           <button

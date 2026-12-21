@@ -115,6 +115,27 @@ export const TaskTreeFilters: React.FC<TaskTreeFiltersProps> = ({ open, onToggle
             </div>
           </div>
           <div style={{ display: 'grid', gap: '4px', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+            Bloqueo
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+              {([[false, 'Todas'], [true, '⛔ Con bloqueo']] as const).map(([key, label]) => (
+                <button
+                  key={String(key)}
+                  type="button"
+                  onClick={() => set({ blocked: key })}
+                  aria-pressed={filters.blocked === key}
+                  style={{
+                    padding: '6px 10px', fontSize: '0.74rem', fontWeight: 700, borderRadius: '999px', cursor: 'pointer',
+                    border: `1px solid ${filters.blocked === key ? (key ? '#dc2626' : 'var(--primary)') : 'var(--border-color)'}`,
+                    background: filters.blocked === key ? (key ? '#dc2626' : 'var(--primary)') : 'var(--card-bg)',
+                    color: filters.blocked === key ? '#fff' : 'var(--text-muted)'
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ display: 'grid', gap: '4px', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)' }}>
             Fechas
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
               {([['', 'Todas'], ['none', 'Sin fechas ni inicio']] as const).map(([key, label]) => (

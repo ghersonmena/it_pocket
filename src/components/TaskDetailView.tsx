@@ -114,7 +114,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
         ...(isMilestone ? { plan_start_date: planStart, plan_end_date: planEnd, projectstates_id: isDone ? undefined : stateId || undefined } : {})
       }, isMilestone);
       const before = system || EMPTY_TASK_SYSTEM;
-      if (sys.key.trim() !== before.key || sys.softwareId !== before.softwareId || sys.module.trim() !== before.module || sys.requesterId !== before.requesterId) {
+      if (sys.key.trim() !== before.key || sys.blocked !== before.blocked || sys.softwareId !== before.softwareId || sys.module.trim() !== before.module || sys.requesterId !== before.requesterId) {
         await GLPIService.saveTaskSystemFields(session, node.id, sys);
       }
       await onSaved();
@@ -176,6 +176,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           <span className="badge" style={{ background: isDone ? '#ecfdf5' : 'var(--bg-main)', color: isDone ? '#047857' : 'var(--text-muted)' }}>
             {isDone ? 'Concluida' : node.percent_done > 0 || node.real_start_date ? 'En proceso' : 'Sin iniciar'}
           </span>
+          {system?.blocked && <span className="badge" style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(220, 38, 38, 0.1)', color: '#dc2626', border: '1px solid rgba(220, 38, 38, 0.35)', fontWeight: 800 }}>⛔ Tarea con Bloqueo</span>}
         </div>
 
         {editing ? (
@@ -332,6 +333,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           ) : (
             <>
               {row('Clave', system.key || <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>—</span>)}
+              {row('Tarea con Bloqueo', system.blocked ? <span style={{ color: '#dc2626' }}>⛔ Sí</span> : 'No')}
               {row('Software', system.softwareName || <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>—</span>)}
               {row('Módulo', system.module || <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>—</span>)}
               {row('Usuario que solicita', system.requesterName || <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>—</span>)}
@@ -428,7 +430,15 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           {tabButton('photos', 'Fotos', <Camera size={14} />)}
           {tabButton('documents', 'Documentos', <FileText size={14} />)}
         </div>
-        {tab === 'notes' && <TaskNotes session={session} taskId={node.id} indent={0} />}
+        {tab === 'notes' && (
+          <TaskNotes
+            session={session}
+            taskId={node.id}
+            indent={0}
+            blocked={system?.blocked}
+            onBlockedChange={async value => { await GLPIService.saveTaskBlocked(session, node.id, value); await onSaved(); }}
+          />
+        )}
         {tab === 'photos' && <TaskPhotos session={session} taskId={node.id} taskName={node.name} indent={0} />}
         {tab === 'documents' && <ItemDocuments session={session} itemtype="ProjectTask" itemId={node.id} itemName={node.name} />}
       </div>

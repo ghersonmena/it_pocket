@@ -84,7 +84,7 @@ export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, 
         subtasks: hasSubtasks ? filled : []
       });
       let warning: string | undefined;
-      if (sys.key.trim() || sys.softwareId || sys.module.trim() || sys.requesterId) {
+      if (sys.key.trim() || sys.blocked || sys.softwareId || sys.module.trim() || sys.requesterId) {
         try {
           await GLPIService.saveTaskSystemFields(session, taskId, sys);
         } catch (err: any) {

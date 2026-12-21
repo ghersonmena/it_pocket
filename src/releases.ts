@@ -8,6 +8,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.12',
+    date: '2026-12-21',
+    notes: [
+      'Tareas: "Tarea con Bloqueo" para marcar las que tienen un stopper, desde las Notas (seguimiento) de la tarea sin tener que editarla; queda una nota con el motivo y se ve en rojo en el árbol y en el detalle',
+      'Proyecto: aviso con cuántas tareas tienen bloqueo, que al tocarlo las muestra; también hay filtro "Con bloqueo"'
+    ]
+  },
+  {
     version: '1.9.11',
     date: '2026-12-21',
     notes: [

@@ -89,6 +89,7 @@ export interface GLPIProject {
 // módulo toca la tarea y quién la pidió. IDs 0 = sin valor.
 export interface TaskSystemFields {
   key: string;          // Clave de Tarea de Proyecto (ej. CC-00)
+  blocked: boolean;     // "Tarea con Bloqueo" (stopperproyecto): la tarea tiene un stopper
   softwareId: number;
   softwareName: string;
   module: string;
@@ -96,7 +97,7 @@ export interface TaskSystemFields {
   requesterName: string;
 }
 
-export const EMPTY_TASK_SYSTEM: TaskSystemFields = { key: '', softwareId: 0, softwareName: '', module: '', requesterId: 0, requesterName: '' };
+export const EMPTY_TASK_SYSTEM: TaskSystemFields = { key: '', blocked: false, softwareId: 0, softwareName: '', module: '', requesterId: 0, requesterName: '' };
 
 // Software del proyecto (bloque "Sistema en Proyecto" del plugin). id 0 = sin software
 export interface SoftwareRef {
