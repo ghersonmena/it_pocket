@@ -7,9 +7,10 @@ import { ProjectTaskService } from '../services/projectTaskService';
 import { TaskNotes } from './TaskNotes';
 import { TaskPhotos } from './TaskPhotos';
 import { ItemDocuments } from './ItemDocuments';
+import { TaskCalendar } from './TaskCalendar';
 import {
   ArrowLeft, Flag, ListTree, Pencil, Plus, CheckCircle2, Square, RefreshCw, UserPlus, User as UserIcon,
-  Eye, ChevronRight, Save, X, CalendarPlus, MessageSquare, Camera, FileText
+  Eye, ChevronRight, Save, X, CalendarPlus, CalendarCheck, MessageSquare, Camera, FileText, Play
 } from 'lucide-react';
 
 interface TaskDetailViewProps {
@@ -25,6 +26,7 @@ interface TaskDetailViewProps {
   onOpenTask: (taskId: number) => void;
   onAddSubtask: (node: ProjectTaskNode) => void;
   onComplete: (node: ProjectTaskNode) => void;
+  onStart: (node: ProjectTaskNode) => void;
   onAssign: (node: ProjectTaskNode) => void;
   onViewElement: (node: ProjectTaskNode) => void;
   onSaved: () => Promise<void>;
@@ -60,10 +62,13 @@ const sectionTitle: React.CSSProperties = {
 // descripción, responsables, activo relacionado, subtareas, notas, fotos y documentos.
 export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   session, node, backLabel, participants, system, hasElement, completing,
-  onBack, onOpenTask, onAddSubtask, onComplete, onAssign, onViewElement, onSaved
+  onBack, onOpenTask, onAddSubtask, onComplete, onStart, onAssign, onViewElement, onSaved
 }) => {
   const isMilestone = node.children.length === 0;
   const isDone = node.percent_done >= 100;
+  const isStarted = !!node.real_start_date;
+  // Hitos concluidos antes de v1.9.11: solo tenían la marca de inicio real (era el momento de concluir)
+  const realEnd = isMilestone ? (isDone ? node.real_end_date || node.real_start_date : null) : node.real_end_date;
   const description = GLPIService.htmlToPlainText(node.content || '');
 
   const [tab, setTab] = useState<DetailTab>('notes');
@@ -71,6 +76,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   const [name, setName] = useState<string>(node.name);
   const [content, setContent] = useState<string>(description);
   const [planStart, setPlanStart] = useState<string>(toInput(node.plan_start_date));
+  const [planEnd, setPlanEnd] = useState<string>(toInput(node.plan_end_date && node.plan_end_date !== node.plan_start_date ? node.plan_end_date : ''));
   const [stateId, setStateId] = useState<number>(node.projectstates_id || 0);
   const [states, setStates] = useState<ProjectCatalogOption[]>([]);
   const [sys, setSys] = useState<TaskSystemFields>(system || EMPTY_TASK_SYSTEM);
@@ -86,6 +92,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
     setName(node.name);
     setContent(description);
     setPlanStart(toInput(node.plan_start_date));
+    setPlanEnd(toInput(node.plan_end_date && node.plan_end_date !== node.plan_start_date ? node.plan_end_date : ''));
     setStateId(node.projectstates_id || 0);
     setSys(system || EMPTY_TASK_SYSTEM);
     setError('');
@@ -94,6 +101,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
 
   const saveEdit = async () => {
     if (!name.trim()) { setError('Escribe el nombre de la tarea.'); return; }
+    if (isMilestone && planEnd && !planStart) { setError('Captura también el inicio previsto.'); return; }
+    if (isMilestone && planStart && planEnd && planEnd < planStart) { setError('El fin previsto no puede ser antes del inicio previsto.'); return; }
     setSaving(true);
     setError('');
     try {
@@ -102,7 +111,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
         content,
         projecttasks_id: node.projecttasks_id,
         // La fecha prevista de un hito se puede corregir aunque ya esté concluido; el estado, no
-        ...(isMilestone ? { plan_start_date: planStart, projectstates_id: isDone ? undefined : stateId || undefined } : {})
+        ...(isMilestone ? { plan_start_date: planStart, plan_end_date: planEnd, projectstates_id: isDone ? undefined : stateId || undefined } : {})
       }, isMilestone);
       const before = system || EMPTY_TASK_SYSTEM;
       if (sys.key.trim() !== before.key || sys.softwareId !== before.softwareId || sys.module.trim() !== before.module || sys.requesterId !== before.requesterId) {
@@ -188,6 +197,16 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                     <input id="edit-task-start" type="datetime-local" className="form-input" value={planStart} onChange={e => setPlanStart(e.target.value)} disabled={saving} />
                   </div>
                 </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="edit-task-end">Fin previsto</label>
+                  <div className="input-wrapper">
+                    <span className="input-icon" style={{ display: 'flex' }}><CalendarCheck size={18} /></span>
+                    <input id="edit-task-end" type="datetime-local" className="form-input" value={planEnd} min={planStart || undefined} onChange={e => setPlanEnd(e.target.value)} disabled={saving} />
+                  </div>
+                  <div style={{ marginTop: '4px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    Las fechas reales no se editan: las ponen los botones Iniciar hito y Concluir hito.
+                  </div>
+                </div>
                 {!isDone && states.length > 0 && (
                   <div className="form-group">
                     <label className="form-label">Estado</label>
@@ -247,6 +266,24 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
               <button type="button" onClick={startEdit} style={actionButton}><Pencil size={15} /> Editar</button>
               <button type="button" onClick={() => onAddSubtask(node)} style={actionButton}><Plus size={15} /> Agregar subtarea</button>
+              {isMilestone && !isDone && (
+                <button
+                  type="button"
+                  onClick={() => !isStarted && onStart(node)}
+                  disabled={completing || isStarted}
+                  title={isStarted ? `Iniciado: ${formatDateTime(node.real_start_date)}` : 'Marca el inicio real con la hora de ahora'}
+                  style={{
+                    ...actionButton,
+                    border: isStarted ? '1px solid #a7f3d0' : '1px solid #3b82f6',
+                    background: isStarted ? '#ecfdf5' : 'rgba(59, 130, 246, 0.1)',
+                    color: isStarted ? '#059669' : '#2563eb',
+                    cursor: isStarted ? 'default' : 'pointer'
+                  }}
+                >
+                  {completing && !isStarted ? <RefreshCw size={15} className="spin" /> : isStarted ? <CheckCircle2 size={15} /> : <Play size={15} />}
+                  {isStarted ? 'Hito iniciado' : 'Iniciar hito'}
+                </button>
+              )}
               {isMilestone && (
                 <button
                   type="button"
@@ -260,7 +297,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                     cursor: isDone ? 'default' : 'pointer'
                   }}
                 >
-                  {completing ? <RefreshCw size={15} className="spin" /> : isDone ? <CheckCircle2 size={15} /> : <Square size={15} />}
+                  {completing && isStarted ? <RefreshCw size={15} className="spin" /> : isDone ? <CheckCircle2 size={15} /> : <Square size={15} />}
                   {isDone ? 'Hito concluido' : 'Concluir hito'}
                 </button>
               )}
@@ -268,6 +305,21 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           </>
         )}
       </div>
+
+      {/* Calendario con las fechas previstas y reales */}
+      {!editing && (
+        <div className="card">
+          <div style={sectionTitle}>Calendario</div>
+          <TaskCalendar
+            key={node.id}
+            planStart={node.plan_start_date}
+            planEnd={node.plan_end_date || node.plan_start_date}
+            realStart={node.real_start_date}
+            realEnd={realEnd}
+            inProgress={isStarted && !isDone}
+          />
+        </div>
+      )}
 
       {/* Sistema: software y módulo que toca la tarea y quién la pidió (plugin Campos adicionales) */}
       {!editing && (
@@ -294,7 +346,10 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
         {isMilestone ? (
           <>
             {row('Inicio previsto', formatDateTime(node.plan_start_date))}
-            {row('Inicio real', node.real_start_date ? formatDateTime(node.real_start_date) : <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Al concluir el hito</span>)}
+            {row('Fin previsto', formatDateTime(node.plan_end_date || node.plan_start_date))}
+            <div style={{ height: '1px', background: 'var(--border-color)', margin: '6px 0' }} />
+            {row('Inicio real', node.real_start_date ? formatDateTime(node.real_start_date) : <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Al iniciar el hito</span>)}
+            {row('Fin real', realEnd ? formatDateTime(realEnd) : <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Al concluir el hito</span>)}
           </>
         ) : (
           <>

@@ -436,12 +436,12 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
     setUpdatingTaskId(node.id);
 
     try {
-      const updated = await GLPIService.completeTaskMilestone(session, node.id, project.id);
+      const updated = await GLPIService.completeTaskMilestone(session, node.id, project.id, node.real_start_date);
       playNotificationSound('done');
 
       // Actualizar estado plano local con lo mismo que se guardó en GLPI y recalcular hacia arriba
       const next = flatTasks.map(t => (t.id === node.id
-        ? { ...t, percent_done: 100, state: 3, real_start_date: updated.real_start_date, state_name: 'Concluida' }
+        ? { ...t, percent_done: 100, state: 3, real_start_date: updated.real_start_date, real_end_date: updated.real_end_date, state_name: 'Concluida' }
         : t));
       setFlatTasks(next);
       await runSync(next);
@@ -453,6 +453,26 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
       console.error('Error al completar hito:', err);
       setToastMsg('No se pudo actualizar el hito en GLPI.');
       setTimeout(() => setToastMsg(null), 3000);
+    } finally {
+      setUpdatingTaskId(null);
+    }
+  };
+
+  // "Iniciar hito": inicio real = ahora (no se edita después) y el hito pasa a En proceso
+  const handleStartMilestone = async (node: ProjectTaskNode) => {
+    if (node.real_start_date || node.percent_done >= 100) return;
+    setUpdatingTaskId(node.id);
+    try {
+      const startedAt = await ProjectTaskService.startMilestone(session, node);
+      const ids = stateIds || await ProjectTaskService.getStateIds(session);
+      const next = flatTasks.map(t => (t.id === node.id ? { ...t, real_start_date: startedAt, projectstates_id: ids.processingId, state: ids.processingId } : t));
+      setFlatTasks(next);
+      await runSync(next);
+      onTasksChanged?.();
+      showToast(`Hito "${node.name}" iniciado.`, 3000);
+    } catch (err: any) {
+      console.error('Error al iniciar el hito:', err);
+      showToast(err.message || 'No se pudo iniciar el hito en GLPI.', 3500);
     } finally {
       setUpdatingTaskId(null);
     }
@@ -617,7 +637,8 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
                 // en un hito, la fecha en que se concluyó
                 const real = hasChildren
                   ? dateSpan(node.real_start_date, isCompleted ? node.real_end_date : null, !isCompleted)
-                  : isCompleted ? dateSpan(node.real_start_date, node.real_end_date || node.real_start_date) : '';
+                  : isCompleted ? dateSpan(node.real_start_date, node.real_end_date || node.real_start_date)
+                    : node.real_start_date ? dateSpan(node.real_start_date, null, true) : '';
                 if (!planned && !real) return null;
                 return (
                   <div style={{ display: 'grid', gap: '1px', marginTop: '3px', fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)' }}>
@@ -953,6 +974,7 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
           system={systemLoaded ? taskSystem[detailNode.id] || EMPTY_TASK_SYSTEM : undefined}
           hasElement={!!taskElements[detailNode.id]}
           completing={updatingTaskId === detailNode.id}
+          onStart={node => handleStartMilestone(node)}
           onBack={popView}
           onOpenTask={id => pushView({ kind: 'task', id })}
           onAddSubtask={node => pushView({ kind: 'new', parent: { id: node.id, name: node.name } })}

@@ -2089,19 +2089,22 @@ export class GLPIService {
   }
 
   /**
-   * Concluye un hito con 1 clic: percent_done = 100, estado Closed y su marca de tiempo en
-   * real_start_date. Un hito es un instante: no lleva fin real (las tareas padre calculan sus
-   * fechas reales a partir de estas marcas, ver ProjectTaskService.syncRollups).
+   * "Concluir hito" con 1 clic: percent_done = 100, estado Closed y fin real = ahora. Si no se
+   * había iniciado, el inicio real también es ahora. Las fechas reales ya puestas no se mueven.
+   * Las tareas padre calculan sus fechas reales con estas (ProjectTaskService.syncRollups).
    */
-  static async completeTaskMilestone(session: GLPISession, taskId: number, currentProjectId: number = 1): Promise<GLPIProjectTask> {
+  static async completeTaskMilestone(session: GLPISession, taskId: number, currentProjectId: number = 1, realStart?: string | null): Promise<GLPIProjectTask> {
     const nowStr = this.toGlpiDateTime(new Date());
+    const startStr = realStart || nowStr;
 
     if (session.isMock) {
       const found = this.mockProjectTasks(currentProjectId).find(t => t.id === taskId);
       if (found) {
         found.percent_done = 100;
         found.state = 3;
-        found.real_start_date = nowStr;
+        found.projectstates_id = 3;
+        found.real_start_date = found.real_start_date || startStr;
+        found.real_end_date = nowStr;
         found.state_name = 'Concluida';
         return { ...found };
       }
@@ -2119,10 +2122,10 @@ export class GLPIService {
         percent_done: 100,
         // El estado de una ProjectTask es projectstates_id; un campo "state" GLPI lo ignora
         projectstates_id: closedStateId,
-        // Un hito es un instante: su marca de tiempo es el inicio real. No se toca
-        // plan_end_date: es la planificación original y sobrescribirla alteraba el orden
-        // de las tareas en el árbol.
-        real_start_date: nowStr
+        // No se toca plan_end_date: es la planificación original y sobrescribirla alteraba
+        // el orden de las tareas en el árbol.
+        real_start_date: startStr,
+        real_end_date: nowStr
       }
     };
 
@@ -2146,7 +2149,8 @@ export class GLPIService {
     if (found) {
       found.percent_done = 100;
       found.state = 3;
-      found.real_start_date = nowStr;
+      found.real_start_date = startStr;
+      found.real_end_date = nowStr;
       found.state_name = 'Concluida';
       return { ...found };
     }
@@ -2159,7 +2163,8 @@ export class GLPIService {
       percent_done: 100,
       is_milestone: true,
       state: 3,
-      real_start_date: nowStr,
+      real_start_date: startStr,
+      real_end_date: nowStr,
       state_name: 'Concluida'
     };
   }
@@ -2395,6 +2400,8 @@ const MOCK_PROJECT_TASKS: Record<number, GLPIProjectTask[]> = {
       projects_id: 1,
       projecttasks_id: 21,
       plan_start_date: '2026-10-10 09:00:00',
+      plan_end_date: '2026-10-12 18:00:00',
+      real_start_date: '2026-10-10 09:30:00',
       name: 'MANTENIMIENTO INICIADO',
       percent_done: 0,
       is_milestone: true,

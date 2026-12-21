@@ -229,13 +229,17 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
     const isParent = node.children.length > 0;
     const done = node.percent_done >= 100;
     if (!isParent) {
-      // Hito: rombo hueco en la fecha prevista; si se pasa de ella, línea amarilla del retraso hasta
-      // hoy (pendiente) o hasta que se concluyó (rombo verde en la fecha real, el retraso queda marcado)
+      // Hito: rombo hueco en el inicio previsto y barra delgada hasta el fin previsto; línea verde de
+      // lo real (de "Iniciar hito" a "Concluir hito", o hasta hoy si sigue en curso) y rombo verde al
+      // concluir. Si se pasa del fin previsto, línea amarilla del retraso hasta hoy o hasta que concluyó.
       const plan = toTime(node.plan_start_date);
-      const real = done ? toTime(node.real_start_date) : null;
-      if (plan === null && real === null) return <span style={{ position: 'absolute', left: 8, top: 12, fontSize: '0.68rem', color: 'var(--text-muted)' }}>sin fecha</span>;
+      const planEnd = toTime(node.plan_end_date) ?? plan;
+      const realStart = toTime(node.real_start_date);
+      // Hitos concluidos antes de v1.9.11 solo tienen el inicio real (era el momento de concluir)
+      const real = done ? toTime(node.real_end_date) ?? realStart : null;
+      if (plan === null && realStart === null) return <span style={{ position: 'absolute', left: 8, top: 12, fontSize: '0.68rem', color: 'var(--text-muted)' }}>sin fecha</span>;
       const delayEnd = done ? real : now;
-      const delay = plan !== null && delayEnd !== null && delayEnd > plan ? delayEnd - plan : 0;
+      const delay = planEnd !== null && delayEnd !== null && delayEnd > planEnd ? delayEnd - planEnd : 0;
       const late = !done && delay > 0;
       const diamond = (t: number, color: string, filled: boolean, title: string) => (
         <span
@@ -246,24 +250,32 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
           }}
         />
       );
-      const labelX = x(Math.max(plan ?? 0, real ?? 0, delay ? delayEnd! : 0)) + 12;
+      const realLineEnd = real ?? (realStart !== null ? now : null);
+      const labelX = x(Math.max(planEnd ?? 0, real ?? 0, realLineEnd ?? 0, delay ? delayEnd! : 0)) + 12;
       const parts = [
-        plan !== null ? `Prev. ${fmt(plan)}` : '',
-        real !== null ? `Real ${fmt(real)}` : '',
+        planEnd !== null ? `Fin prev. ${fmt(planEnd)}` : '',
+        real !== null ? `Real ${fmt(real)}` : realStart !== null ? `Iniciado ${fmt(realStart)}` : '',
         delay > 0 ? `+${formatDelay(delay)}` : done ? 'a tiempo' : ''
       ].filter(Boolean);
+      const planColor = done ? '#10b981' : late ? DELAY_COLOR : 'var(--brand-amber)';
       return (
         <>
-          {delay > 0 && (
-            <span style={{ position: 'absolute', left: x(plan!), top: ROW_H / 2 - 2, width: Math.max(2, x(delayEnd!) - x(plan!)), height: 4, borderRadius: 2, background: DELAY_COLOR }} />
+          {plan !== null && planEnd !== null && planEnd > plan && (
+            <span title={`${node.name} · previsto: ${fullDate(plan)} → ${fullDate(planEnd)}`} style={{ position: 'absolute', left: x(plan), top: ROW_H / 2 - 4, width: Math.max(2, x(planEnd) - x(plan)), height: 8, borderRadius: 4, background: 'var(--gantt-bar)', border: `1.5px solid ${planColor}`, boxSizing: 'border-box' }} />
           )}
-          {plan !== null && diamond(plan, done ? '#10b981' : late ? DELAY_COLOR : 'var(--brand-amber)', false, `${node.name} · previsto: ${fullDate(plan)}`)}
+          {delay > 0 && (
+            <span style={{ position: 'absolute', left: x(planEnd!), top: ROW_H / 2 - 2, width: Math.max(2, x(delayEnd!) - x(planEnd!)), height: 4, borderRadius: 2, background: DELAY_COLOR }} />
+          )}
+          {realStart !== null && realLineEnd !== null && (
+            <span title={`${node.name} · real: ${fullDate(realStart)}${real !== null ? ` → ${fullDate(real)}` : ' → en curso'}`} style={{ position: 'absolute', left: x(realStart), top: ROW_H / 2 + 8, width: Math.max(3, x(realLineEnd) - x(realStart)), height: 3, borderRadius: 2, background: '#10b981' }} />
+          )}
+          {plan !== null && diamond(plan, planColor, false, `${node.name} · inicio previsto: ${fullDate(plan)}`)}
           {real !== null && diamond(real, '#10b981', true, `${node.name} · concluido: ${fullDate(real)}`)}
           <span style={{ position: 'absolute', left: labelX, top: ROW_H / 2 - 8, fontSize: '0.64rem', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
             {parts.map((p, i) => (
               <React.Fragment key={p}>
                 {i > 0 && ' · '}
-                <span style={{ color: p.startsWith('+') ? 'var(--delay-text)' : p.startsWith('Real') || p === 'a tiempo' ? '#059669' : undefined, fontWeight: p.startsWith('+') ? 800 : 700 }}>{p}</span>
+                <span style={{ color: p.startsWith('+') ? 'var(--delay-text)' : p.startsWith('Real') || p === 'a tiempo' ? '#059669' : p.startsWith('Iniciado') ? '#2563eb' : undefined, fontWeight: p.startsWith('+') ? 800 : 700 }}>{p}</span>
               </React.Fragment>
             ))}
           </span>

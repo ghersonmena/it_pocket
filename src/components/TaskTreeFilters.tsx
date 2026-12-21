@@ -114,6 +114,27 @@ export const TaskTreeFilters: React.FC<TaskTreeFiltersProps> = ({ open, onToggle
               ))}
             </div>
           </div>
+          <div style={{ display: 'grid', gap: '4px', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+            Fechas
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+              {([['', 'Todas'], ['none', 'Sin fechas ni inicio']] as const).map(([key, label]) => (
+                <button
+                  key={key || 'all'}
+                  type="button"
+                  onClick={() => set({ dates: key })}
+                  aria-pressed={filters.dates === key}
+                  style={{
+                    padding: '6px 10px', fontSize: '0.74rem', fontWeight: 700, borderRadius: '999px', cursor: 'pointer',
+                    border: `1px solid ${filters.dates === key ? 'var(--primary)' : 'var(--border-color)'}`,
+                    background: filters.dates === key ? 'var(--primary)' : 'var(--card-bg)',
+                    color: filters.dates === key ? '#fff' : 'var(--text-muted)'
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

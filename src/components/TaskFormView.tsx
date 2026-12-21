@@ -4,7 +4,7 @@ import { EMPTY_TASK_SYSTEM } from '../types/glpi';
 import { TaskSystemInputs } from './TaskSystemInputs';
 import { GLPIService } from '../services/glpiService';
 import { ProjectTaskService, type NewMilestoneInput } from '../services/projectTaskService';
-import { ArrowLeft, Save, RefreshCw, Type, CalendarPlus, Flag, ListTree, Plus, Trash2, CornerDownRight } from 'lucide-react';
+import { ArrowLeft, Save, RefreshCw, Type, CalendarPlus, CalendarCheck, Flag, ListTree, Plus, Trash2, CornerDownRight } from 'lucide-react';
 
 interface TaskFormViewProps {
   session: GLPISession;
@@ -22,7 +22,7 @@ const sectionTitle: React.CSSProperties = {
   letterSpacing: '0.04em', marginBottom: '12px'
 };
 
-const emptySubtask = (): NewMilestoneInput => ({ name: '', content: '', plan_start_date: '' });
+const emptySubtask = (): NewMilestoneInput => ({ name: '', content: '', plan_start_date: '', plan_end_date: '' });
 
 // Alta de una tarea. Sin subtareas es un hito (inicio previsto y estado); con la casilla
 // "Tiene subtareas" se capturan sus subtareas antes de guardar, y la tarea calcula sola sus
@@ -31,6 +31,7 @@ export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, 
   const [name, setName] = useState<string>('');
   const [content, setContent] = useState<string>('');
   const [planStart, setPlanStart] = useState<string>('');
+  const [planEnd, setPlanEnd] = useState<string>('');
   const [stateId, setStateId] = useState<number>(0);
   const [hasSubtasks, setHasSubtasks] = useState<boolean>(false);
   const [subtasks, setSubtasks] = useState<NewMilestoneInput[]>([emptySubtask()]);
@@ -47,7 +48,7 @@ export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, 
     return () => { cancelled = true; };
   }, [session]);
 
-  const dirty = !!(name.trim() || content.trim() || planStart || subtasks.some(s => s.name.trim() || s.content.trim() || s.plan_start_date));
+  const dirty = !!(name.trim() || content.trim() || planStart || planEnd || subtasks.some(s => s.name.trim() || s.content.trim() || s.plan_start_date));
   const handleBack = () => {
     if (dirty && !saving && !window.confirm('¿Salir sin crear la tarea? Se perderá lo capturado.')) return;
     onBack();
@@ -65,6 +66,9 @@ export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, 
     if (hasSubtasks) {
       if (filled.length === 0) { setError('Agrega al menos una subtarea o desmarca "Tiene subtareas".'); return; }
       if (filled.some(s => !s.name.trim())) { setError('Cada subtarea necesita nombre.'); return; }
+      if (filled.some(s => s.plan_end_date && (!s.plan_start_date || s.plan_end_date < s.plan_start_date))) { setError('En cada subtarea, el fin previsto necesita inicio y no puede ser antes de él.'); return; }
+    } else if (planEnd && (!planStart || planEnd < planStart)) {
+      setError('El fin previsto necesita inicio previsto y no puede ser antes de él.'); return;
     }
     setSaving(true);
     setError('');
@@ -75,6 +79,7 @@ export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, 
         name,
         content,
         plan_start_date: hasSubtasks ? '' : planStart,
+        plan_end_date: hasSubtasks ? '' : planEnd,
         projectstates_id: stateId,
         subtasks: hasSubtasks ? filled : []
       });
@@ -196,6 +201,16 @@ export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, 
               <input id="task-plan-start" type="datetime-local" className="form-input" value={planStart} onChange={e => setPlanStart(e.target.value)} disabled={saving} />
             </div>
           </div>
+          <div className="form-group">
+            <label className="form-label" htmlFor="task-plan-end">Fin previsto</label>
+            <div className="input-wrapper">
+              <span className="input-icon" style={{ display: 'flex' }}><CalendarCheck size={18} /></span>
+              <input id="task-plan-end" type="datetime-local" className="form-input" value={planEnd} min={planStart || undefined} onChange={e => setPlanEnd(e.target.value)} disabled={saving} />
+            </div>
+            <div style={{ marginTop: '4px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+              El inicio y fin reales se marcan después con los botones Iniciar hito y Concluir hito.
+            </div>
+          </div>
           <div className="form-group" style={{ marginBottom: 0 }}>
             <label className="form-label">Estado</label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -258,6 +273,17 @@ export const TaskFormView: React.FC<TaskFormViewProps> = ({ session, projectId, 
                   className="form-input"
                   value={sub.plan_start_date}
                   onChange={e => setSubtask(index, { plan_start_date: e.target.value })}
+                  disabled={saving}
+                  style={{ paddingLeft: '12px', marginBottom: '8px' }}
+                />
+                <label className="form-label" htmlFor={`sub-end-${index}`} style={{ fontSize: '0.72rem' }}>Fin previsto</label>
+                <input
+                  id={`sub-end-${index}`}
+                  type="datetime-local"
+                  className="form-input"
+                  value={sub.plan_end_date || ''}
+                  min={sub.plan_start_date || undefined}
+                  onChange={e => setSubtask(index, { plan_end_date: e.target.value })}
                   disabled={saving}
                   style={{ paddingLeft: '12px' }}
                 />

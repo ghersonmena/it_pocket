@@ -8,6 +8,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.11',
+    date: '2026-12-21',
+    notes: [
+      'Hitos con inicio y fin previstos (editables) e inicio y fin reales, que se marcan con los botones Iniciar hito y Concluir hito',
+      'Calendario en el detalle de cada tarea con sus fechas de inicio y fin previstas y reales',
+      'Filtro "Sin fechas ni inicio" para encontrar los hitos que aún no tienen fechas previstas ni se han iniciado',
+      'Gantt y árbol muestran el tramo previsto y el real de cada hito, y el retraso contra su fin previsto'
+    ]
+  },
+  {
     version: '1.9.10',
     date: '2026-12-21',
     notes: [
