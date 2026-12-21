@@ -475,6 +475,22 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
     }
   };
 
+  // Fechas de inicio y término (previstas y reales) en una línea corta: "5 sep 08:00 → 6 sep 18:00"
+  const shortDate = (value?: string | null): string => {
+    if (!value) return '';
+    const d = new Date(value.replace(' ', 'T'));
+    if (isNaN(d.getTime())) return '';
+    return `${d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }).replace(/\./g, '')} ${d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+  };
+  const dateSpan = (start?: string | null, end?: string | null, pending = false): string => {
+    const a = shortDate(start);
+    const b = shortDate(end);
+    if (!a && !b) return '';
+    if (a && pending) return `${a} → en curso`;
+    if (!a || !b || a === b) return a || b;
+    return `${a} → ${b}`;
+  };
+
   // Componente recursivo para renderizar cada nodo de la jerarquía
   const renderTreeNode = (node: ProjectTaskNode) => {
     const hasChildren = node.children.length > 0;
@@ -593,6 +609,31 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
                   {[taskSystem[node.id].softwareName, taskSystem[node.id].module].filter(Boolean).join(' · ')}
                 </div>
               )}
+
+              {/* Fechas de inicio y término: previstas y reales */}
+              {(() => {
+                const planned = dateSpan(node.plan_start_date, node.plan_end_date || node.plan_start_date);
+                // Lo real: en una tarea con subtareas, de su primer inicio a su fin (o "en curso");
+                // en un hito, la fecha en que se concluyó
+                const real = hasChildren
+                  ? dateSpan(node.real_start_date, isCompleted ? node.real_end_date : null, !isCompleted)
+                  : isCompleted ? dateSpan(node.real_start_date, node.real_end_date || node.real_start_date) : '';
+                if (!planned && !real) return null;
+                return (
+                  <div style={{ display: 'grid', gap: '1px', marginTop: '3px', fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                    {planned && (
+                      <span style={{ display: 'block', overflowWrap: 'anywhere' }}>
+                        <CalendarDays size={12} style={{ verticalAlign: '-2px', marginRight: '4px' }} /><b style={{ fontWeight: 700 }}>Previsto:</b> {planned}
+                      </span>
+                    )}
+                    {real && (
+                      <span style={{ display: 'block', overflowWrap: 'anywhere', color: isCompleted ? '#059669' : undefined }}>
+                        <CheckCircle2 size={12} style={{ verticalAlign: '-2px', marginRight: '4px' }} /><b style={{ fontWeight: 700 }}>Real:</b> {real}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Usuario que solicita (bloque "Sistema"): mano levantada; quien la atiende lleva la persona */}
               {taskSystem[node.id]?.requesterName && (
@@ -1243,7 +1284,7 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
           Ninguna tarea coincide con los filtros.
         </div>
       ) : taskView === 'gantt' ? (
-        <GanttView nodes={visibleNodes} onOpenTask={id => pushView({ kind: 'task', id })} />
+        <GanttView nodes={visibleNodes} onOpenTask={id => pushView({ kind: 'task', id })} project={{ name: projectName, percent: overallPercent, nodes: treeNodes }} />
       ) : taskView === 'kanban' ? (
         <KanbanView
           session={session}

@@ -8,6 +8,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.10',
+    date: '2026-12-21',
+    notes: [
+      'Gantt: nueva fila del proyecto y marcas de fin previsto (ámbar) y fin real (verde) en el proyecto y sus tareas, con el retraso en amarillo',
+      'Gantt: cada tarea y actividad muestra sus fechas, por ejemplo "Fin prev. 12 sep · Real 14 sep · +2 d"',
+      'Árbol de tareas: cada tarea y subtarea muestra su inicio y término previstos y reales'
+    ]
+  },
+  {
     version: '1.9.9',
     date: '2026-12-17',
     notes: [

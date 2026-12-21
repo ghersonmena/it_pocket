@@ -5,7 +5,13 @@ import { ChevronRight, ChevronDown } from 'lucide-react';
 interface GanttViewProps {
   nodes: ProjectTaskNode[];
   onOpenTask: (taskId: number) => void;
+  // Fila del proyecto arriba de todo (con todas sus tareas, aunque el árbol esté filtrado)
+  project?: { name: string; percent: number; nodes: ProjectTaskNode[] };
 }
+
+const PROJECT_ROW_ID = -1;
+const PLAN_END_COLOR = 'var(--brand-amber)';
+const REAL_END_COLOR = '#10b981';
 
 type Zoom = 'day' | 'week' | 'month' | 'year';
 
@@ -28,6 +34,8 @@ const formatDelay = (ms: number): string => {
 const NAME_W = 132;
 const ROW_H = 40;
 const HEADER_H = 46;
+// Espacio a la derecha de la última fecha para que quepan sus etiquetas (fin previsto, real, retraso)
+const LABEL_PAD = 260;
 
 const toTime = (value?: string | null): number | null => {
   if (!value) return null;
@@ -52,11 +60,34 @@ interface Row {
 // Diagrama de Gantt del proyecto pensado para el teléfono: nombres fijos a la izquierda y la línea
 // de tiempo deslizable. Las tareas con subtareas se dibujan como barra (previsto) con su avance y
 // una línea de lo real; los hitos, como rombos en su inicio previsto.
-export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask }) => {
+export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project }) => {
   const [zoom, setZoom] = useState<Zoom>('week');
   const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
   const [now] = useState<number>(() => Date.now());
+
+  // El proyecto como una tarea más: previsto = de la primera tarea a la última; real = desde que
+  // empezó y, si todo está concluido, hasta la última fecha real
+  const projectNode = useMemo<ProjectTaskNode | null>(() => {
+    if (!project || !project.nodes.length) return null;
+    const pick = (field: 'plan_start_date' | 'plan_end_date' | 'real_start_date' | 'real_end_date', fn: (...v: number[]) => number) => {
+      const times = project.nodes.map(n => toTime(field === 'plan_end_date' ? n.plan_end_date || n.plan_start_date : n[field])).filter((t): t is number => t !== null);
+      return times.length ? new Date(fn(...times)).toISOString() : '';
+    };
+    const allDone = project.nodes.every(n => n.percent_done >= 100);
+    return {
+      ...project.nodes[0],
+      id: PROJECT_ROW_ID,
+      name: project.name,
+      percent_done: project.percent,
+      children: project.nodes,
+      plan_start_date: pick('plan_start_date', Math.min),
+      plan_end_date: pick('plan_end_date', Math.max),
+      real_start_date: pick('real_start_date', Math.min),
+      real_end_date: allDone ? pick('real_end_date', Math.max) : '',
+      level: 0
+    } as ProjectTaskNode;
+  }, [project]);
 
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
@@ -76,6 +107,7 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask }) => {
       collect(n.children);
     });
     collect(nodes);
+    if (projectNode) collect([projectNode]);
     // Zoom año: los años completos (de enero a diciembre) para ver el proyecto en contexto
     const start = zoom === 'year'
       ? new Date(new Date(Math.min(...times)).getFullYear(), 0, 1).getTime()
@@ -84,12 +116,19 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask }) => {
       ? new Date(new Date(Math.max(...times)).getFullYear() + 1, 0, 1).getTime()
       : startOfDay(Math.max(...times)) + 4 * DAY_MS;
     return { start, end, days: Math.round((end - start) / DAY_MS) };
-  }, [nodes, now, zoom]);
+  }, [nodes, now, zoom, projectNode]);
 
   const px = PX_PER_DAY[zoom];
-  const width = range.days * px;
+  const width = range.days * px + LABEL_PAD;
   const x = (t: number) => ((t - range.start) / DAY_MS) * px;
   const todayX = x(now);
+  // Fecha corta para las etiquetas; en zoom día también la hora
+  const fmt = (t: number) => {
+    const d = new Date(t);
+    const date = d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', ...(zoom === 'year' ? { year: '2-digit' } : {}) }).replace(/\./g, '');
+    return zoom === 'day' ? `${date} ${d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}` : date;
+  };
+  const fullDate = (t: number) => new Date(t).toLocaleString('es-MX', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   // Etiqueta "HOY": en semana ocupa la casilla de hoy, en año la del mes actual; en día y mes, la hora exacta
   const today = new Date(now);
   const badgeX = zoom === 'week'
@@ -184,7 +223,7 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask }) => {
     borderRadius: '6px', background: 'var(--card-bg)', color: 'var(--text-muted)', cursor: 'pointer'
   };
 
-  const bodyHeight = rows.length * ROW_H;
+  const bodyHeight = (rows.length + (projectNode ? 1 : 0)) * ROW_H;
 
   const renderBar = (node: ProjectTaskNode) => {
     const isParent = node.children.length > 0;
@@ -207,19 +246,27 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask }) => {
           }}
         />
       );
-      const labelX = x((delay ? delayEnd : real ?? plan)!) + 12;
+      const labelX = x(Math.max(plan ?? 0, real ?? 0, delay ? delayEnd! : 0)) + 12;
+      const parts = [
+        plan !== null ? `Prev. ${fmt(plan)}` : '',
+        real !== null ? `Real ${fmt(real)}` : '',
+        delay > 0 ? `+${formatDelay(delay)}` : done ? 'a tiempo' : ''
+      ].filter(Boolean);
       return (
         <>
           {delay > 0 && (
             <span style={{ position: 'absolute', left: x(plan!), top: ROW_H / 2 - 2, width: Math.max(2, x(delayEnd!) - x(plan!)), height: 4, borderRadius: 2, background: DELAY_COLOR }} />
           )}
-          {plan !== null && diamond(plan, done ? '#10b981' : late ? DELAY_COLOR : 'var(--brand-amber)', false, `${node.name} · previsto`)}
-          {real !== null && diamond(real, '#10b981', true, `${node.name} · concluido`)}
-          {delay > 0 && (
-            <span style={{ position: 'absolute', left: labelX, top: ROW_H / 2 - 8, fontSize: '0.66rem', fontWeight: 800, color: 'var(--delay-text)', whiteSpace: 'nowrap' }}>
-              +{formatDelay(delay)}
-            </span>
-          )}
+          {plan !== null && diamond(plan, done ? '#10b981' : late ? DELAY_COLOR : 'var(--brand-amber)', false, `${node.name} · previsto: ${fullDate(plan)}`)}
+          {real !== null && diamond(real, '#10b981', true, `${node.name} · concluido: ${fullDate(real)}`)}
+          <span style={{ position: 'absolute', left: labelX, top: ROW_H / 2 - 8, fontSize: '0.64rem', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+            {parts.map((p, i) => (
+              <React.Fragment key={p}>
+                {i > 0 && ' · '}
+                <span style={{ color: p.startsWith('+') ? 'var(--delay-text)' : p.startsWith('Real') || p === 'a tiempo' ? '#059669' : undefined, fontWeight: p.startsWith('+') ? 800 : 700 }}>{p}</span>
+              </React.Fragment>
+            ))}
+          </span>
         </>
       );
     }
@@ -229,7 +276,21 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask }) => {
     const left = x(s);
     const barW = Math.max(8, x(e) - left);
     const rs = toTime(node.real_start_date);
-    const re = toTime(node.real_end_date) ?? (rs !== null && !done ? now : null);
+    const realEnd = done ? toTime(node.real_end_date) : null;
+    const re = realEnd ?? (rs !== null && !done ? now : null);
+    // Retraso del fin: de lo previsto a la fecha real (concluida) o a hoy (pendiente y ya vencida)
+    const delayEnd = done ? realEnd : now;
+    const delay = delayEnd !== null && delayEnd > e ? delayEnd - e : 0;
+    const marker = (t: number, color: string, title: string) => (
+      <span title={title} style={{ position: 'absolute', left: x(t) - 1.5, top: ROW_H / 2 - 13, width: 3, height: 26, borderRadius: 2, background: color }} />
+    );
+    const labelX = Math.max(left + barW, realEnd !== null ? x(realEnd) : 0, delay ? x(delayEnd!) : 0) + 8;
+    const parts = [
+      `${node.percent_done}%`,
+      `Fin prev. ${fmt(e)}`,
+      realEnd !== null ? `Real ${fmt(realEnd)}` : '',
+      delay > 0 ? `+${formatDelay(delay)}` : done ? 'a tiempo' : ''
+    ].filter(Boolean);
     return (
       <>
         <span
@@ -244,11 +305,22 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask }) => {
         {rs !== null && re !== null && (
           <span style={{ position: 'absolute', left: x(rs), top: ROW_H / 2 + 8, width: Math.max(3, x(re) - x(rs)), height: 3, borderRadius: 2, background: '#10b981' }} />
         )}
-        {barW > 44 && (
-          <span style={{ position: 'absolute', left: left + barW + 6, top: ROW_H / 2 - 9, fontSize: '0.66rem', fontWeight: 800, color: done ? '#059669' : 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-            {node.percent_done}%
-          </span>
+        {delay > 0 && (
+          <span title={`Retraso: ${formatDelay(delay)}`} style={{ position: 'absolute', left: x(e), top: ROW_H / 2 - 4, width: Math.max(2, x(delayEnd!) - x(e)), height: 4, borderRadius: 2, background: DELAY_COLOR }} />
         )}
+        {marker(e, PLAN_END_COLOR, `${node.name} · fin previsto: ${fullDate(e)}`)}
+        {realEnd !== null && marker(realEnd, REAL_END_COLOR, `${node.name} · fin real: ${fullDate(realEnd)}`)}
+        <span style={{ position: 'absolute', left: labelX, top: ROW_H / 2 - 9, fontSize: '0.64rem', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+          {parts.map((p, i) => (
+            <React.Fragment key={p}>
+              {i > 0 && ' · '}
+              <span style={{
+                fontWeight: i === 0 || p.startsWith('+') ? 800 : 700,
+                color: p.startsWith('+') ? 'var(--delay-text)' : p.startsWith('Real') || p === 'a tiempo' || (i === 0 && done) ? '#059669' : undefined
+              }}>{p}</span>
+            </React.Fragment>
+          ))}
+        </span>
       </>
     );
   };
@@ -325,6 +397,19 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask }) => {
             <div style={{ position: 'absolute', left: todayX - 1, top: 0, width: 2, height: '100%', background: 'var(--brand-amber)', opacity: 0.85 }} />
           </div>
 
+          {/* Fila del proyecto */}
+          {projectNode && (
+            <div style={{ position: 'relative', display: 'flex', height: ROW_H, borderBottom: '2px solid var(--border-color)', background: 'rgba(245, 165, 36, 0.06)' }}>
+              <div style={{ position: 'sticky', left: 0, zIndex: 2, width: NAME_W, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 4, padding: '0 6px 0 8px', boxSizing: 'border-box', background: 'var(--card-bg)', borderRight: '1px solid var(--border-color)' }}>
+                <span style={{ fontSize: '0.56rem', fontWeight: 800, letterSpacing: '0.05em', color: 'var(--brand-graphite)', background: 'var(--brand-amber)', borderRadius: 4, padding: '1px 4px', flexShrink: 0 }}>PROY</span>
+                <span title={projectNode.name} style={{ flex: 1, minWidth: 0, fontSize: '0.72rem', lineHeight: 1.2, fontWeight: 800, color: 'var(--text-main)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                  {projectNode.name}
+                </span>
+              </div>
+              <div style={{ position: 'relative', width, flexShrink: 0 }}>{renderBar(projectNode)}</div>
+            </div>
+          )}
+
           {/* Filas */}
           {rows.map(({ node, level }) => {
             const isParent = node.children.length > 0;
@@ -370,6 +455,8 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask }) => {
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 22, height: 3, borderRadius: 2, background: '#10b981' }} />Real</span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, transform: 'rotate(45deg)', borderRadius: 2, border: '2.5px solid var(--brand-amber)', boxSizing: 'border-box' }} />Hito previsto</span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, transform: 'rotate(45deg)', borderRadius: 2, background: '#10b981' }} />Concluido</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 3, height: 14, borderRadius: 2, background: PLAN_END_COLOR }} />Fin previsto</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 3, height: 14, borderRadius: 2, background: REAL_END_COLOR }} />Fin real</span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 22, height: 4, borderRadius: 2, background: DELAY_COLOR }} />Retraso</span>
       </div>
     </div>
