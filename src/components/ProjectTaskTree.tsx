@@ -1107,7 +1107,7 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
           return (
             <button
               type="button"
-              onClick={() => { setTaskView('tree'); setFilters({ ...EMPTY_TASK_FILTERS, blocked: true }); }}
+              onClick={() => { setTaskView('tree'); setFilters({ ...EMPTY_TASK_FILTERS, blocked: 'yes' }); }}
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: '6px', margin: '0 0 10px', padding: '6px 10px', borderRadius: '10px',
                 border: '1px solid rgba(220, 38, 38, 0.4)', background: 'rgba(220, 38, 38, 0.08)', color: '#dc2626',

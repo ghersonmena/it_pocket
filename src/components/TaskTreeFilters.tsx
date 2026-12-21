@@ -117,16 +117,16 @@ export const TaskTreeFilters: React.FC<TaskTreeFiltersProps> = ({ open, onToggle
           <div style={{ display: 'grid', gap: '4px', fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)' }}>
             Bloqueo
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-              {([[false, 'Todas'], [true, '⛔ Con bloqueo']] as const).map(([key, label]) => (
+              {([['', 'Todas'], ['yes', '⛔ Con bloqueo'], ['no', '✅ Sin bloqueo']] as const).map(([key, label]) => (
                 <button
-                  key={String(key)}
+                  key={key || 'all'}
                   type="button"
                   onClick={() => set({ blocked: key })}
                   aria-pressed={filters.blocked === key}
                   style={{
                     padding: '6px 10px', fontSize: '0.74rem', fontWeight: 700, borderRadius: '999px', cursor: 'pointer',
-                    border: `1px solid ${filters.blocked === key ? (key ? '#dc2626' : 'var(--primary)') : 'var(--border-color)'}`,
-                    background: filters.blocked === key ? (key ? '#dc2626' : 'var(--primary)') : 'var(--card-bg)',
+                    border: `1px solid ${filters.blocked === key ? (key === 'yes' ? '#dc2626' : key === 'no' ? '#059669' : 'var(--primary)') : 'var(--border-color)'}`,
+                    background: filters.blocked === key ? (key === 'yes' ? '#dc2626' : key === 'no' ? '#059669' : 'var(--primary)') : 'var(--card-bg)',
                     color: filters.blocked === key ? '#fff' : 'var(--text-muted)'
                   }}
                 >
