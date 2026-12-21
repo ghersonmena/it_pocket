@@ -318,6 +318,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             realStart={node.real_start_date}
             realEnd={realEnd}
             inProgress={isStarted && !isDone}
+            // Solo los hitos: las tareas con subtareas calculan sus fechas
+            onSavePlan={isMilestone ? async (start, end) => { await ProjectTaskService.setPlanDates(session, node, start, end); await onSaved(); } : undefined}
           />
         </div>
       )}

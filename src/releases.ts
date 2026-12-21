@@ -8,6 +8,13 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.13',
+    date: '2026-12-21',
+    notes: [
+      'Hitos: las fechas previstas también se fijan desde el calendario de la tarea, tocando el día de inicio y el de fin (y ajustando la hora), sin entrar a Editar'
+    ]
+  },
+  {
     version: '1.9.12',
     date: '2026-12-21',
     notes: [

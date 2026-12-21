@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarRange, ChevronLeft, ChevronRight, RefreshCw, Save, X } from 'lucide-react';
 
 interface TaskCalendarProps {
   planStart?: string | null;
@@ -8,6 +8,8 @@ interface TaskCalendarProps {
   realEnd?: string | null;
   // En curso: lo real se pinta hasta hoy
   inProgress?: boolean;
+  // Si se da, se pueden fijar las fechas previstas tocando los días (valores "YYYY-MM-DDTHH:MM")
+  onSavePlan?: (start: string, end: string) => Promise<void>;
 }
 
 const PLAN = 'var(--brand-amber)';
@@ -23,13 +25,31 @@ const toDay = (value?: string | null): number | null => {
 };
 
 const sameDay = (a: number | null, b: number) => a !== null && a === b;
+const pad = (n: number) => String(n).padStart(2, '0');
+// "YYYY-MM-DD HH:MM:SS" de GLPI → "YYYY-MM-DDTHH:MM" (como un input datetime-local)
+const toInput = (value?: string | null): string => (value ? value.replace(' ', 'T').slice(0, 16) : '');
+const dayKey = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const timeOf = (value: string, fallback: string) => (value.length >= 16 ? value.slice(11, 16) : fallback);
+const shortDay = (value: string) => {
+  if (!value) return '—';
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? '—' : d.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
+};
 const within = (t: number, a: number | null, b: number | null) => a !== null && b !== null && t >= Math.min(a, b) && t <= Math.max(a, b);
 
 // Calendario mensual de una tarea: marca el inicio y fin previstos (ámbar) y reales (verde), y
 // sombrea los días entre uno y otro. Se abre en el mes de la primera fecha que tenga.
-export const TaskCalendar: React.FC<TaskCalendarProps> = ({ planStart, planEnd, realStart, realEnd, inProgress }) => {
-  const ps = toDay(planStart);
-  const pe = toDay(planEnd) ?? ps;
+export const TaskCalendar: React.FC<TaskCalendarProps> = ({ planStart, planEnd, realStart, realEnd, inProgress, onSavePlan }) => {
+  // Fijar fechas previstas tocando los días: primero el inicio, luego el fin
+  const [picking, setPicking] = useState<boolean>(false);
+  const [target, setTarget] = useState<'start' | 'end'>('start');
+  const [draftStart, setDraftStart] = useState<string>('');
+  const [draftEnd, setDraftEnd] = useState<string>('');
+  const [saving, setSaving] = useState<boolean>(false);
+  const [error, setError] = useState<string>('');
+
+  const ps = toDay(picking ? draftStart : planStart);
+  const pe = toDay(picking ? draftEnd : planEnd) ?? ps;
   const rs = toDay(realStart);
   const [today] = useState<number>(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); });
   const re = toDay(realEnd) ?? (rs !== null && inProgress ? today : null);
@@ -57,13 +77,119 @@ export const TaskCalendar: React.FC<TaskCalendarProps> = ({ planStart, planEnd, 
   const title = rawTitle.charAt(0).toUpperCase() + rawTitle.slice(1);
   const hasDates = ps !== null || rs !== null;
 
+  const beginPicking = () => {
+    const s = toInput(planStart);
+    const e = toInput(planEnd && planEnd !== planStart ? planEnd : '');
+    setDraftStart(s);
+    setDraftEnd(e || s);
+    setTarget(s ? 'end' : 'start');
+    setError('');
+    setPicking(true);
+  };
+
+  const pickDay = (t: number) => {
+    setError('');
+    if (target === 'start') {
+      const next = `${dayKey(t)}T${timeOf(draftStart, '09:00')}`;
+      setDraftStart(next);
+      // Si el fin quedaba antes del nuevo inicio, se mueve al mismo día
+      if (!draftEnd || draftEnd < next) setDraftEnd(`${dayKey(t)}T${timeOf(draftEnd, '18:00')}`);
+      setTarget('end');
+    } else {
+      const next = `${dayKey(t)}T${timeOf(draftEnd, '18:00')}`;
+      if (draftStart && next < draftStart) { setError('El fin previsto no puede ser antes del inicio. Toca primero "Inicio".'); return; }
+      setDraftEnd(next);
+    }
+  };
+
+  const savePlan = async () => {
+    if (!onSavePlan) return;
+    if (!draftStart) { setError('Elige el día de inicio previsto.'); return; }
+    if (draftEnd && draftEnd < draftStart) { setError('El fin previsto no puede ser antes del inicio.'); return; }
+    setSaving(true);
+    setError('');
+    try {
+      await onSavePlan(draftStart, draftEnd);
+      setPicking(false);
+    } catch (err: any) {
+      setError(err.message || 'No se pudieron guardar las fechas.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const navBtn: React.CSSProperties = {
     display: 'inline-flex', padding: '6px', border: '1px solid var(--border-color)', borderRadius: '8px',
     background: 'var(--card-bg)', color: 'var(--text-muted)', cursor: 'pointer'
   };
 
+  const chip = (key: 'start' | 'end', label: string, value: string) => (
+    <button
+      type="button"
+      onClick={() => setTarget(key)}
+      aria-pressed={target === key}
+      style={{
+        flex: 1, minWidth: 0, padding: '7px 8px', borderRadius: '10px', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit',
+        border: `1.5px solid ${target === key ? PLAN : 'var(--border-color)'}`,
+        background: target === key ? 'rgba(245, 165, 36, 0.12)' : 'var(--card-bg)'
+      }}
+    >
+      <span style={{ display: 'block', fontSize: '0.66rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</span>
+      <span style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{shortDay(value)}</span>
+    </button>
+  );
+  const timeInput = (value: string, set: (v: string) => void, label: string) => (
+    <input
+      type="time"
+      aria-label={label}
+      value={value ? value.slice(11, 16) : ''}
+      disabled={!value || saving}
+      onChange={e => set(`${value.slice(0, 10)}T${e.target.value || '00:00'}`)}
+      className="form-input"
+      style={{ padding: '6px 8px', fontSize: '0.8rem', minWidth: 0 }}
+    />
+  );
+
   return (
     <div>
+      {onSavePlan && !picking && (
+        <button
+          type="button"
+          onClick={beginPicking}
+          style={{
+            width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginBottom: '10px',
+            padding: '8px 12px', borderRadius: '10px', border: `1px dashed ${PLAN}`, background: 'rgba(245, 165, 36, 0.08)',
+            color: 'var(--delay-text)', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', fontFamily: 'inherit'
+          }}
+        >
+          <CalendarRange size={15} /> Fijar fechas previstas en el calendario
+        </button>
+      )}
+      {picking && (
+        <div style={{ marginBottom: '10px', padding: '10px', borderRadius: '12px', border: `1.5px solid ${PLAN}`, background: 'var(--bg-main)', display: 'grid', gap: '8px' }}>
+          <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-main)' }}>
+            Toca el día de <b>{target === 'start' ? 'inicio' : 'fin'}</b> previsto en el calendario.
+          </div>
+          <div style={{ display: 'flex', gap: '6px' }}>
+            {chip('start', 'Inicio previsto', draftStart)}
+            {chip('end', 'Fin previsto', draftEnd)}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+            {timeInput(draftStart, setDraftStart, 'Hora de inicio previsto')}
+            {timeInput(draftEnd, setDraftEnd, 'Hora de fin previsto')}
+          </div>
+          {error && <div style={{ fontSize: '0.74rem', fontWeight: 600, color: '#dc2626' }}>{error}</div>}
+          <div style={{ display: 'flex', gap: '6px' }}>
+            <button type="button" onClick={() => setPicking(false)} disabled={saving} style={{ ...navBtn, flex: 1, justifyContent: 'center', gap: '5px', fontWeight: 700, fontSize: '0.8rem', padding: '8px' }}>
+              <X size={15} /> Cancelar
+            </button>
+            <button type="button" className="btn-primary" onClick={savePlan} disabled={saving || !draftStart} style={{ flex: 1, width: 'auto', padding: '8px', fontSize: '0.8rem' }}>
+              {saving ? <RefreshCw size={15} className="spin" /> : <Save size={15} />} Guardar fechas
+            </button>
+          </div>
+        </div>
+      )}
+
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
         <button type="button" onClick={() => move(-1)} style={navBtn} aria-label="Mes anterior"><ChevronLeft size={16} /></button>
         <span style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-main)' }}>{title}</span>
@@ -89,7 +215,13 @@ export const TaskCalendar: React.FC<TaskCalendarProps> = ({ planStart, planEnd, 
             <div
               key={t}
               title={marks.map(m => m.title).join(' · ') || undefined}
+              role={picking ? 'button' : undefined}
+              tabIndex={picking ? 0 : undefined}
+              aria-label={picking ? `Elegir ${new Date(t).toLocaleDateString('es-MX', { day: 'numeric', month: 'long' })} como ${target === 'start' ? 'inicio' : 'fin'} previsto` : undefined}
+              onClick={picking && !saving ? () => pickDay(t) : undefined}
+              onKeyDown={picking ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickDay(t); } } : undefined}
               style={{
+                cursor: picking ? 'pointer' : undefined,
                 position: 'relative', minHeight: '44px', padding: '3px 2px', borderRadius: '8px', boxSizing: 'border-box',
                 border: isToday ? '1.5px solid var(--primary)' : '1px solid var(--border-color)',
                 background: inPlan && inReal

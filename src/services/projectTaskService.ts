@@ -239,6 +239,18 @@ export class ProjectTaskService {
     return now;
   }
 
+  /** Fechas previstas de un hito desde el calendario (inputs "YYYY-MM-DDTHH:MM"; fin vacío = el inicio). */
+  static async setPlanDates(session: GLPISession, task: GLPIProjectTask, start: string, end: string): Promise<void> {
+    const plan_start_date = GLPIService.inputToGlpiDateTime(start);
+    const plan_end_date = GLPIService.inputToGlpiDateTime(end) || plan_start_date;
+    if (session.isMock) {
+      const found = GLPIService.mockProjectTasks(task.projects_id).find(t => t.id === task.id);
+      if (found) Object.assign(found, { plan_start_date, plan_end_date });
+      return;
+    }
+    await GLPIService.putItem(session, 'ProjectTask', task.id, { plan_start_date, plan_end_date }, 'las fechas previstas');
+  }
+
   /** Cambia el estado de un hito (tablero Kanban). Concluirlo va por completeTaskMilestone. */
   static async setTaskState(session: GLPISession, task: GLPIProjectTask, stateId: number): Promise<void> {
     if (session.isMock) {
