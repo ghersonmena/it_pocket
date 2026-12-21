@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ProjectTaskNode } from '../types/glpi';
-import { ChevronRight, ChevronDown, Pencil, RefreshCw, Save, X } from 'lucide-react';
+import { ChevronRight, ChevronDown, Pencil, RefreshCw, Save, Undo2, X } from 'lucide-react';
 
 interface GanttViewProps {
   nodes: ProjectTaskNode[];
@@ -325,7 +325,25 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
     const cur = planOf(n);
     if (!cur || cur.s !== next.s || cur.e !== next.e) setDraft(n, next);
   };
-  const endDrag = () => { drag.current = null; };
+  // Deshacer un solo hito: vuelve a sus fechas guardadas (o queda sin fecha si no tenía)
+  const revert = (id: number) => {
+    setDrafts(prev => { const copy = { ...prev }; delete copy[id]; return copy; });
+    setLastEdited(prev => (prev === id ? null : prev));
+  };
+  // Doble clic o doble toque (sin arrastrar) sobre la barra de un hito cambiado lo deshace
+  const lastTap = useRef<{ id: number; time: number } | null>(null);
+  const endDrag = (e?: React.PointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || !e || Math.abs(e.clientX - d.x0) > 4) { lastTap.current = null; return; }
+    const now2 = e.timeStamp;
+    if (lastTap.current && lastTap.current.id === d.id && now2 - lastTap.current.time < 400) {
+      lastTap.current = null;
+      if (drafts[d.id]) revert(d.id);
+      return;
+    }
+    lastTap.current = { id: d.id, time: now2 };
+  };
   // Hito sin fecha: tocar su fila la pone en ese día (9:00 a 18:00; en el zoom día, a esa hora por 2 h)
   const placeAt = (e: React.MouseEvent<HTMLElement>, n: ProjectTaskNode) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -374,8 +392,8 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
     const handlers = (mode: 'move' | 'start' | 'end') => ({
       onPointerDown: (e: React.PointerEvent<HTMLElement>) => beginDrag(e, n, mode),
       onPointerMove: (e: React.PointerEvent<HTMLElement>) => onDragMove(e, n),
-      onPointerUp: endDrag,
-      onPointerCancel: endDrag,
+      onPointerUp: (e: React.PointerEvent<HTMLElement>) => endDrag(e),
+      onPointerCancel: () => endDrag(),
       onClick: (e: React.MouseEvent) => e.stopPropagation()
     });
     const handle = (side: 'start' | 'end') => (
@@ -565,11 +583,30 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
         <div style={{ display: 'grid', gap: '8px', marginBottom: '10px', padding: '10px 12px', borderRadius: '12px', border: '1.5px solid var(--primary)', background: 'rgba(245, 165, 36, 0.08)' }}>
           <div style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-main)', lineHeight: 1.4 }}>
             <b>Editando fechas previstas.</b> Arrastra la barra de un hito para moverla, o sus orillas para cambiar el inicio o el fin.
-            Toca la fila de un hito sin fecha para ponérsela. Nada se guarda hasta que confirmes.
+            Toca la fila de un hito sin fecha para ponérsela. Si te equivocas de hito, dale doble clic (o doble toque) a su barra
+            o quítalo de la lista con la ✕. Nada se guarda hasta que confirmes.
           </div>
-          {lastEdited !== null && drafts[lastEdited] && nodeById[lastEdited] && (
-            <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--delay-text)' }}>
-              {nodeById[lastEdited].name}: {rangeText(drafts[lastEdited])}
+          {pending.length > 0 && (
+            <div style={{ display: 'grid', gap: '4px', maxHeight: '168px', overflowY: 'auto' }}>
+              {[...pending].sort((a, b) => (a === lastEdited ? -1 : b === lastEdited ? 1 : 0)).map(id => (
+                <div key={id} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '5px 6px 5px 10px', borderRadius: '8px', background: 'var(--card-bg)', border: `1px solid ${id === lastEdited ? 'var(--primary)' : 'var(--border-color)'}` }}>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: 'block', fontSize: '0.74rem', fontWeight: 800, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{nodeById[id].name}</span>
+                    <span style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, color: 'var(--delay-text)' }}>
+                      {toTime(nodeById[id].plan_start_date) === null ? 'Nueva: ' : ''}{rangeText(drafts[id])}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => revert(id)}
+                    aria-label={`Deshacer el cambio de ${nodeById[id].name}`}
+                    title="Deshacer este cambio"
+                    style={{ display: 'inline-flex', padding: '6px', border: '1px solid var(--border-color)', borderRadius: '8px', background: 'var(--card-bg)', color: '#dc2626', cursor: 'pointer', flexShrink: 0 }}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ))}
             </div>
           )}
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -727,7 +764,17 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
                   const before = st !== null ? rangeText({ s: st, e: toTime(n.plan_end_date) ?? st }) : 'Sin fecha';
                   return (
                     <div key={id} style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-main)' }}>
-                      <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-main)' }}>{n.name}</div>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                        <div style={{ flex: 1, minWidth: 0, fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-main)' }}>{n.name}</div>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => { revert(id); if (pending.length === 1) setConfirm(null); }}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '3px 7px', fontSize: '0.68rem', fontWeight: 700, border: '1px solid var(--border-color)', borderRadius: '6px', background: 'var(--card-bg)', color: '#dc2626', cursor: 'pointer', flexShrink: 0, fontFamily: 'inherit' }}
+                        >
+                          <Undo2 size={12} /> No cambiar
+                        </button>
+                      </div>
                       <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '3px', textDecoration: st !== null ? 'line-through' : undefined }}>Antes: {before}</div>
                       <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--delay-text)', marginTop: '1px' }}>Ahora: {rangeText(drafts[id])}</div>
                     </div>

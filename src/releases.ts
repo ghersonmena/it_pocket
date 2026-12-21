@@ -12,7 +12,8 @@ export const RELEASES: Release[] = [
     date: '2026-12-21',
     notes: [
       'Gantt: botón "Editar fechas" para cambiar las fechas previstas de los hitos arrastrando su barra (o sus orillas para el inicio y el fin) y para ponerle fecha a un hito que no tiene tocando su fila',
-      'Fuera de ese modo no se puede mover nada, y al guardar se pide confirmar mostrando cada cambio (antes y ahora) para no mover fechas sin querer'
+      'Fuera de ese modo no se puede mover nada, y al guardar se pide confirmar mostrando cada cambio (antes y ahora) para no mover fechas sin querer',
+      'Si te equivocas de hito se deshace solo ese cambio con doble clic (o doble toque) en su barra, con la ✕ de la lista de cambios pendientes o con "No cambiar" al confirmar, sin perder los demás'
     ]
   },
   {
