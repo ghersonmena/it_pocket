@@ -8,6 +8,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.15',
+    date: '2026-12-21',
+    notes: [
+      'Gantt: botón "Editar fechas" para cambiar las fechas previstas de los hitos arrastrando su barra (o sus orillas para el inicio y el fin) y para ponerle fecha a un hito que no tiene tocando su fila',
+      'Fuera de ese modo no se puede mover nada, y al guardar se pide confirmar mostrando cada cambio (antes y ahora) para no mover fechas sin querer'
+    ]
+  },
+  {
     version: '1.9.14',
     date: '2026-12-21',
     notes: [

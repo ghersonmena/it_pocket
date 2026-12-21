@@ -1,14 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ProjectTaskNode } from '../types/glpi';
-import { ChevronRight, ChevronDown } from 'lucide-react';
+import { ChevronRight, ChevronDown, Pencil, RefreshCw, Save, X } from 'lucide-react';
 
 interface GanttViewProps {
   nodes: ProjectTaskNode[];
   onOpenTask: (taskId: number) => void;
   // Fila del proyecto arriba de todo (con todas sus tareas, aunque el árbol esté filtrado)
   project?: { name: string; percent: number; nodes: ProjectTaskNode[] };
+  // Si se da, hay modo edición: fechas previstas de los hitos arrastrando sus barras (valores "YYYY-MM-DDTHH:MM")
+  onSavePlans?: (changes: PlanChange[]) => Promise<void>;
 }
+
+export interface PlanChange { task: ProjectTaskNode; start: string; end: string }
+interface Draft { s: number; e: number }
+
+const HOUR_MS = 3_600_000;
+const pad2 = (n: number) => String(n).padStart(2, '0');
+// Milisegundos → "YYYY-MM-DDTHH:MM" (hora local)
+const toInputValue = (t: number) => {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+const toGlpiValue = (t: number) => `${toInputValue(t).replace('T', ' ')}:00`;
 
 const PROJECT_ROW_ID = -1;
 const PLAN_END_COLOR = 'var(--brand-amber)';
@@ -61,7 +75,7 @@ interface Row {
 // Diagrama de Gantt del proyecto pensado para el teléfono: nombres fijos a la izquierda y la línea
 // de tiempo deslizable. Las tareas con subtareas se dibujan como barra (previsto) con su avance y
 // una línea de lo real; los hitos, como rombos en su inicio previsto.
-export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project }) => {
+export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project, onSavePlans }) => {
   const [zoom, setZoom] = useState<Zoom>('week');
   const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -101,6 +115,15 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
     onOpenTask(id);
   };
   useEffect(() => () => window.clearTimeout(pressTimer.current), []);
+
+  // Modo edición: solo ahí se arrastran las fechas previstas de los hitos; nada se guarda hasta confirmar
+  const [editing, setEditing] = useState<boolean>(false);
+  const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+  const [lastEdited, setLastEdited] = useState<number | null>(null);
+  const [confirm, setConfirm] = useState<'save' | 'discard' | null>(null);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [saveError, setSaveError] = useState<string>('');
+  const drag = useRef<{ id: number; mode: 'move' | 'start' | 'end'; x0: number; s0: number; e0: number; orig: Draft | null } | null>(null);
 
   // El proyecto como una tarea más: previsto = de la primera tarea a la última; real = desde que
   // empezó y, si todo está concluido, hasta la última fecha real
@@ -252,6 +275,139 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
     walk(nodes);
     setCollapsed(next);
   };
+  const planOf = (n: ProjectTaskNode): Draft | null => {
+    if (drafts[n.id]) return drafts[n.id];
+    const st = toTime(n.plan_start_date);
+    if (st === null) return null;
+    return { s: st, e: toTime(n.plan_end_date) ?? st };
+  };
+  const withDraft = (n: ProjectTaskNode): ProjectTaskNode =>
+    drafts[n.id] ? { ...n, plan_start_date: toGlpiValue(drafts[n.id].s), plan_end_date: toGlpiValue(drafts[n.id].e) } : n;
+  const nodeById = useMemo(() => {
+    const map: Record<number, ProjectTaskNode> = {};
+    const walk = (list: ProjectTaskNode[]) => list.forEach(n => { map[n.id] = n; walk(n.children); });
+    walk(nodes);
+    return map;
+  }, [nodes]);
+  const pending = Object.keys(drafts).map(Number).filter(id => nodeById[id]);
+
+  // Paso al arrastrar: media hora en el zoom día, un día en los demás (se conserva la hora)
+  const step = zoom === 'day' ? HOUR_MS / 2 : DAY_MS;
+  const setDraft = (n: ProjectTaskNode, next: Draft) => {
+    const st = toTime(n.plan_start_date);
+    const en = toTime(n.plan_end_date) ?? st;
+    setDrafts(prev => {
+      const copy = { ...prev };
+      if (st !== null && next.s === st && next.e === en) delete copy[n.id]; // quedó como estaba
+      else copy[n.id] = next;
+      return copy;
+    });
+    setLastEdited(n.id);
+  };
+  const beginDrag = (e: React.PointerEvent<HTMLElement>, n: ProjectTaskNode, mode: 'move' | 'start' | 'end') => {
+    const plan = planOf(n);
+    if (!plan) return;
+    e.preventDefault();
+    e.stopPropagation();
+    hideTip();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id: n.id, mode, x0: e.clientX, s0: plan.s, e0: plan.e, orig: plan };
+  };
+  const onDragMove = (e: React.PointerEvent<HTMLElement>, n: ProjectTaskNode) => {
+    const d = drag.current;
+    if (!d || d.id !== n.id) return;
+    const delta = Math.round(((e.clientX - d.x0) / px) * DAY_MS / step) * step;
+    const next = d.mode === 'move'
+      ? { s: d.s0 + delta, e: d.e0 + delta }
+      : d.mode === 'start'
+        ? { s: Math.min(d.s0 + delta, d.e0), e: d.e0 }
+        : { s: d.s0, e: Math.max(d.e0 + delta, d.s0) };
+    const cur = planOf(n);
+    if (!cur || cur.s !== next.s || cur.e !== next.e) setDraft(n, next);
+  };
+  const endDrag = () => { drag.current = null; };
+  // Hito sin fecha: tocar su fila la pone en ese día (9:00 a 18:00; en el zoom día, a esa hora por 2 h)
+  const placeAt = (e: React.MouseEvent<HTMLElement>, n: ProjectTaskNode) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const t = range.start + ((e.clientX - rect.left) / px) * DAY_MS;
+    if (zoom === 'day') {
+      const st = Math.round(t / step) * step;
+      setDraft(n, { s: st, e: st + 2 * HOUR_MS });
+    } else {
+      const day = startOfDay(t);
+      setDraft(n, { s: day + 9 * HOUR_MS, e: day + 18 * HOUR_MS });
+    }
+  };
+
+  const exitEditing = () => {
+    if (pending.length) { setConfirm('discard'); return; }
+    setEditing(false);
+  };
+  const discard = () => { setDrafts({}); setLastEdited(null); setConfirm(null); setEditing(false); };
+  const savePlans = async () => {
+    hideTip();
+    if (!onSavePlans) return;
+    setSaving(true);
+    setSaveError('');
+    try {
+      await onSavePlans(pending.map(id => ({ task: nodeById[id], start: toInputValue(drafts[id].s), end: toInputValue(drafts[id].e) })));
+      setDrafts({});
+      setLastEdited(null);
+      setConfirm(null);
+      setEditing(false);
+    } catch (err: any) {
+      setSaveError(err.message || 'No se pudieron guardar las fechas.');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const editDate = (t: number) => new Date(t).toLocaleString('es-MX', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).replace(/\./g, '');
+  const rangeText = (dr: Draft) => (dr.s === dr.e ? editDate(dr.s) : `${editDate(dr.s)} → ${editDate(dr.e)}`);
+
+  // Barra editable del hito (encima de su dibujo): en medio se mueve, en las orillas cambia inicio o fin
+  const renderEditBar = (n: ProjectTaskNode) => {
+    const plan = planOf(n);
+    if (!plan) return <span style={{ position: 'absolute', left: 8, top: 12, fontSize: '0.68rem', fontWeight: 700, color: 'var(--delay-text)', pointerEvents: 'none' }}>Toca el día para poner su fecha</span>;
+    const changed = !!drafts[n.id];
+    const left = x(plan.s);
+    const w = Math.max(12, x(plan.e) - left);
+    const handlers = (mode: 'move' | 'start' | 'end') => ({
+      onPointerDown: (e: React.PointerEvent<HTMLElement>) => beginDrag(e, n, mode),
+      onPointerMove: (e: React.PointerEvent<HTMLElement>) => onDragMove(e, n),
+      onPointerUp: endDrag,
+      onPointerCancel: endDrag,
+      onClick: (e: React.MouseEvent) => e.stopPropagation()
+    });
+    const handle = (side: 'start' | 'end') => (
+      <span
+        {...handlers(side)}
+        aria-label={side === 'start' ? `Mover inicio previsto de ${n.name}` : `Mover fin previsto de ${n.name}`}
+        style={{
+          position: 'absolute', top: -3, bottom: -3, [side === 'start' ? 'left' : 'right']: -14, width: 14,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'ew-resize', touchAction: 'none',
+          background: changed ? 'var(--primary)' : 'var(--brand-amber)', borderRadius: side === 'start' ? '6px 0 0 6px' : '0 6px 6px 0'
+        }}
+      >
+        <span style={{ width: 2, height: 10, borderRadius: 1, background: 'rgba(255,255,255,0.9)' }} />
+      </span>
+    );
+    return (
+      <span
+        {...handlers('move')}
+        title={`${n.name} · ${rangeText(plan)}`}
+        style={{
+          position: 'absolute', left, top: ROW_H / 2 - 9, width: w, height: 18, boxSizing: 'border-box', zIndex: 1,
+          cursor: 'grab', touchAction: 'none', borderRadius: 4,
+          background: changed ? 'rgba(234, 88, 12, 0.28)' : 'rgba(245, 165, 36, 0.28)',
+          border: `2px ${changed ? 'solid' : 'dashed'} ${changed ? 'var(--primary)' : 'var(--brand-amber)'}`
+        }}
+      >
+        {handle('start')}
+        {handle('end')}
+      </span>
+    );
+  };
+
   const expandAll = () => setCollapsed({});
 
   const smallButton: React.CSSProperties = {
@@ -395,10 +551,40 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
         ))}
       </div>
       <div style={{ display: 'flex', gap: '6px', marginLeft: 'auto' }}>
+        {onSavePlans && !editing && (
+          <button type="button" onClick={() => setEditing(true)} style={{ ...smallButton, display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--primary)', borderColor: 'var(--primary)' }}>
+            <Pencil size={12} /> Editar fechas
+          </button>
+        )}
         <button type="button" onClick={expandAll} style={smallButton}>Expandir</button>
         <button type="button" onClick={collapseAll} style={smallButton}>Colapsar</button>
       </div>
       </div>
+
+      {editing && (
+        <div style={{ display: 'grid', gap: '8px', marginBottom: '10px', padding: '10px 12px', borderRadius: '12px', border: '1.5px solid var(--primary)', background: 'rgba(245, 165, 36, 0.08)' }}>
+          <div style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-main)', lineHeight: 1.4 }}>
+            <b>Editando fechas previstas.</b> Arrastra la barra de un hito para moverla, o sus orillas para cambiar el inicio o el fin.
+            Toca la fila de un hito sin fecha para ponérsela. Nada se guarda hasta que confirmes.
+          </div>
+          {lastEdited !== null && drafts[lastEdited] && nodeById[lastEdited] && (
+            <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--delay-text)' }}>
+              {nodeById[lastEdited].name}: {rangeText(drafts[lastEdited])}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--text-muted)', marginRight: 'auto' }}>
+              {pending.length ? `${pending.length} ${pending.length === 1 ? 'cambio pendiente' : 'cambios pendientes'}` : 'Sin cambios'}
+            </span>
+            <button type="button" onClick={exitEditing} style={{ ...smallButton, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 10px' }}>
+              <X size={13} /> {pending.length ? 'Descartar' : 'Salir'}
+            </button>
+            <button type="button" className="btn-primary" disabled={!pending.length} onClick={() => { setSaveError(''); setConfirm('save'); }} style={{ width: 'auto', padding: '6px 12px', fontSize: '0.76rem' }}>
+              <Save size={14} /> Guardar
+            </button>
+          </div>
+        </div>
+      )}
 
       <div
         ref={scrollRef}
@@ -486,21 +672,91 @@ export const GanttView: React.FC<GanttViewProps> = ({ nodes, onOpenTask, project
                     {node.name}
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenTask(node.id)}
-                  aria-label={`Abrir ${node.name}`}
-                  style={{ position: 'relative', width, flexShrink: 0, padding: 0, border: 'none', background: 'none', cursor: 'pointer' }}
-                >
-                  {renderBar(node)}
-                </button>
+                {editing && !isParent ? (
+                  <div
+                    onClick={planOf(node) ? undefined : e => placeAt(e, node)}
+                    style={{ position: 'relative', width, flexShrink: 0, cursor: planOf(node) ? 'default' : 'copy', background: drafts[node.id] ? 'rgba(234, 88, 12, 0.05)' : undefined }}
+                  >
+                    <span style={{ position: 'absolute', inset: 0, opacity: 0.45, pointerEvents: 'none' }}>{planOf(node) && renderBar(withDraft(node))}</span>
+                    {renderEditBar(node)}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onOpenTask(node.id)}
+                    aria-label={`Abrir ${node.name}`}
+                    style={{ position: 'relative', width, flexShrink: 0, padding: 0, border: 'none', background: 'none', cursor: 'pointer' }}
+                  >
+                    {renderBar(node)}
+                  </button>
+                )}
               </div>
             );
           })}
         </div>
       </div>
 
-      {tip && createPortal(
+      {confirm && createPortal(
+        <div
+          onClick={() => !saving && setConfirm(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', background: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(3px)', WebkitBackdropFilter: 'blur(3px)' }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={confirm === 'save' ? 'Confirmar fechas previstas' : 'Descartar cambios'}
+            className="modal-pop"
+            onClick={e => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: '440px', maxHeight: '100%', display: 'flex', flexDirection: 'column', background: 'var(--card-bg)', borderRadius: '20px', border: '1px solid var(--border-color)', boxShadow: '0 24px 60px -12px rgba(0, 0, 0, 0.45)', overflow: 'hidden' }}
+          >
+            <div style={{ padding: '16px 18px 8px' }}>
+              <div style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-main)' }}>
+                {confirm === 'save' ? '¿Seguro que quieres guardar estas fechas?' : '¿Descartar los cambios?'}
+              </div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                {confirm === 'save'
+                  ? `Se cambiarán las fechas previstas de ${pending.length} ${pending.length === 1 ? 'hito' : 'hitos'}. Revisa que no hayas movido alguno sin querer.`
+                  : `Tienes ${pending.length} ${pending.length === 1 ? 'cambio' : 'cambios'} sin guardar; las fechas quedarán como estaban.`}
+              </div>
+            </div>
+            {confirm === 'save' && (
+              <div style={{ overflowY: 'auto', padding: '4px 18px', display: 'grid', gap: '6px' }}>
+                {pending.map(id => {
+                  const n = nodeById[id];
+                  const st = toTime(n.plan_start_date);
+                  const before = st !== null ? rangeText({ s: st, e: toTime(n.plan_end_date) ?? st }) : 'Sin fecha';
+                  return (
+                    <div key={id} style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-main)' }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-main)' }}>{n.name}</div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '3px', textDecoration: st !== null ? 'line-through' : undefined }}>Antes: {before}</div>
+                      <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--delay-text)', marginTop: '1px' }}>Ahora: {rangeText(drafts[id])}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {saveError && <div style={{ padding: '8px 18px 0', fontSize: '0.76rem', fontWeight: 600, color: '#dc2626' }}>{saveError}</div>}
+            <div style={{ display: 'flex', gap: '8px', padding: '14px 18px 16px' }}>
+              <button type="button" onClick={() => setConfirm(null)} disabled={saving} style={{ ...smallButton, flex: 1, padding: '10px', fontSize: '0.82rem' }}>
+                Seguir editando
+              </button>
+              {confirm === 'save' ? (
+                <button type="button" className="btn-primary" onClick={savePlans} disabled={saving} style={{ flex: 1, width: 'auto', padding: '10px', fontSize: '0.82rem' }}>
+                  {saving ? <RefreshCw size={15} className="spin" /> : <Save size={15} />} Sí, guardar
+                </button>
+              ) : (
+                <button type="button" onClick={discard} style={{ ...smallButton, flex: 1, padding: '10px', fontSize: '0.82rem', fontWeight: 800, color: '#fff', background: '#dc2626', borderColor: '#dc2626' }}>
+                  Sí, descartar
+                </button>
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Mientras se editan fechas no estorba el nombre flotante */}
+      {tip && !editing && createPortal(
         <div
           role="tooltip"
           style={{

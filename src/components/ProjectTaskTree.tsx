@@ -1329,7 +1329,24 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
           Ninguna tarea coincide con los filtros.
         </div>
       ) : taskView === 'gantt' ? (
-        <GanttView nodes={visibleNodes} onOpenTask={id => pushView({ kind: 'task', id })} project={{ name: projectName, percent: overallPercent, nodes: treeNodes }} />
+        <GanttView
+          nodes={visibleNodes}
+          onOpenTask={id => pushView({ kind: 'task', id })}
+          project={{ name: projectName, percent: overallPercent, nodes: treeNodes }}
+          onSavePlans={async changes => {
+            // Uno por uno; si alguno falla se avisa cuáles sí quedaron
+            let saved = 0;
+            try {
+              for (const c of changes) { await ProjectTaskService.setPlanDates(session, c.task, c.start, c.end); saved++; }
+            } catch (err: any) {
+              if (saved) await fetchTasks(true);
+              throw new Error(`${saved ? `Se guardaron ${saved} de ${changes.length}. ` : ''}${err.message || 'No se pudieron guardar las fechas.'}`);
+            }
+            await fetchTasks(true);
+            onTasksChanged?.();
+            showToast(changes.length === 1 ? 'Se guardaron las fechas previstas del hito.' : `Se guardaron las fechas previstas de ${changes.length} hitos.`);
+          }}
+        />
       ) : taskView === 'calendar' ? (
         <ProjectCalendarView items={buildCalendarItems(visibleNodes, taskSystem)} undated={countUndated(visibleNodes)} onOpenTask={id => pushView({ kind: 'task', id })} />
       ) : taskView === 'kanban' ? (
