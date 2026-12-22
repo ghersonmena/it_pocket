@@ -153,6 +153,7 @@ export interface ProjectTaskNode extends GLPIProjectTask {
 export interface GLPINote {
   id: number;
   content: string; // texto plano (ya sin HTML)
+  html?: string; // con formato, ya sanitizado (lo que GLPI guardó)
   date: string;
   user_name?: string;
 }

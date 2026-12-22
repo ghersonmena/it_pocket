@@ -571,3 +571,21 @@ body {
   .project-cal-dots { display: none !important; }
   .project-cal-chips { display: flex !important; }
 }
+
+/* Comentarios con formato (Notepad de GLPI) */
+.note-content { font-size: 0.82rem; line-height: 1.5; color: var(--text-main); overflow-wrap: anywhere; }
+.note-content > :first-child { margin-top: 0; }
+.note-content > :last-child { margin-bottom: 0; }
+.note-content p, .note-content div { margin: 0 0 6px; }
+.note-content h1, .note-content h2, .note-content h3, .note-content h4 { font-size: 0.92rem; font-weight: 800; margin: 8px 0 4px; }
+.note-content ul, .note-content ol { margin: 0 0 6px 20px; padding: 0; }
+.note-content li { margin-bottom: 2px; }
+.note-content a { color: var(--primary); font-weight: 600; text-decoration: underline; cursor: pointer; }
+.note-content blockquote { margin: 0 0 6px; padding-left: 10px; border-left: 3px solid var(--border-color); color: var(--text-muted); }
+.note-content table { border-collapse: collapse; margin: 0 0 6px; max-width: 100%; display: block; overflow-x: auto; }
+.note-content td, .note-content th { border: 1px solid var(--border-color); padding: 3px 6px; }
+.note-content pre, .note-content code { font-family: ui-monospace, monospace; font-size: 0.76rem; background: var(--bg-main); border-radius: 4px; }
+.note-content pre { padding: 6px 8px; overflow-x: auto; white-space: pre-wrap; }
+.note-content img { max-width: min(100%, 320px) !important; height: auto !important; border-radius: 8px; border: 1px solid var(--border-color); display: block; margin: 4px 0; cursor: zoom-in; }
+.note-content img:not([src]) { min-height: 60px; min-width: 90px; background: var(--bg-main); }
+.note-editor img { cursor: default; }

@@ -8,6 +8,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.16',
+    date: '2026-12-22',
+    notes: [
+      'Comentarios (notas) de proyectos, tareas y activos: se ven con su formato HTML tal como los guarda GLPI (negritas, listas, enlaces, imágenes), de forma segura',
+      'Al escribir un comentario hay herramientas de escritura: negrita, cursiva, subrayado, tachado, título, listas, enlaces y quitar formato',
+      'Se pueden adjuntar fotos y archivos al comentario (también pegar imágenes): se suben a GLPI ligados al elemento y quedan dentro del comentario; al tocarlos se abren en la app'
+    ]
+  },
+  {
     version: '1.9.15',
     date: '2026-12-21',
     notes: [

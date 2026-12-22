@@ -1,4 +1,5 @@
 import type { GLPIAuthConfig, GLPISession, GLPITicket, GLPIFollowup, GLPIUserSessionInfo, GLPIProject, GLPIProjectTask, GLPINote, GLPITaskPhoto, PhotoCategory, TaskParticipant, GLPIUserOption, LinkedElement, ElementDetails, ProjectHeaderForm, ProjectCatalogOption, TaskSystemFields, SoftwareRef } from '../types/glpi';
+import { sanitizeNoteHtml } from './noteHtml';
 
 // Status labels & helper functions
 export const GLPI_STATUS_MAP: Record<number, { label: string; color: string; bg: string }> = {
@@ -1129,6 +1130,7 @@ export class GLPIService {
     return {
       id: Number(item.id),
       content: this.htmlToPlainText(String(item.content || '')),
+      html: sanitizeNoteHtml(String(item.content || '')),
       date: item.date || item.date_creation || item.date_mod || '',
       // Con expand_dropdowns, users_id llega como nombre; si llega como número no hay nombre
       user_name: typeof user === 'string' && !/^\d+$/.test(user) ? user : undefined
@@ -1167,14 +1169,19 @@ export class GLPIService {
       .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   }
 
-  /** Agrega una nota a una tarea de proyecto (o al elemento de `itemtype`). */
-  static async addTaskNote(session: GLPISession, taskId: number, text: string, itemtype: string = 'ProjectTask'): Promise<GLPINote> {
+  /**
+   * Agrega una nota a una tarea de proyecto (o al elemento de `itemtype`). Con `html` se guarda
+   * con formato (ya sanitizado); si no, el texto plano se convierte a HTML.
+   */
+  static async addTaskNote(session: GLPISession, taskId: number, text: string, itemtype: string = 'ProjectTask', html?: string): Promise<GLPINote> {
     const nowStr = this.toGlpiDateTime(new Date());
+    const content = html ? sanitizeNoteHtml(html) : this.plainTextToHtml(text);
 
     if (session.isMock) {
       const note: GLPINote = {
         id: Date.now(),
         content: text,
+        html: content,
         date: nowStr,
         user_name: session.username || 'Usuario Demo'
       };
@@ -1193,7 +1200,7 @@ export class GLPIService {
         input: {
           itemtype,
           items_id: taskId,
-          content: this.plainTextToHtml(text)
+          content
         }
       })
     });
@@ -1210,6 +1217,7 @@ export class GLPIService {
     return {
       id: Date.now(),
       content: text,
+      html: content,
       date: nowStr,
       user_name: [session.firstname, session.realname].filter(Boolean).join(' ') || session.username
     };
@@ -2286,7 +2294,15 @@ const mockNotesKey = (itemtype: string, id: number): number | string =>
 
 const MOCK_TASK_NOTES: Record<number | string, GLPINote[]> = {
   22: [
-    { id: 1, content: 'Se agendó con el usuario para el sábado 10 a las 9:00.', date: '2026-10-08 17:45:00', user_name: 'Usuario Demo' }
+    { id: 1, content: 'Se agendó con el usuario para el sábado 10 a las 9:00.', date: '2026-10-08 17:45:00', user_name: 'Usuario Demo' },
+    {
+      id: 2,
+      content: 'Revisión previa: Limpieza interna Cambio de pasta térmica Ver guía del fabricante',
+      // Como lo guarda GLPI: con las etiquetas escapadas
+      html: sanitizeNoteHtml('&lt;p&gt;&lt;strong&gt;Revisión previa:&lt;/strong&gt;&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Limpieza &lt;em&gt;interna&lt;/em&gt;&lt;/li&gt;&lt;li&gt;Cambio de pasta térmica&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;a href="https://example.com/guia"&gt;Ver guía del fabricante&lt;/a&gt;&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;'),
+      date: '2026-10-08 18:10:00',
+      user_name: 'Técnico GLPI'
+    }
   ]
 };
 
