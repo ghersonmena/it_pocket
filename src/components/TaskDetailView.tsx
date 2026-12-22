@@ -174,7 +174,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
       <div className="card">
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
           <span className="badge" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
-            {isMilestone ? <><Flag size={12} /> Hito</> : <><ListTree size={12} /> Tarea · {node.children.length} subtarea{node.children.length === 1 ? '' : 's'}</>}
+            {isMilestone ? <><Flag size={12} /> Hito</> : <><ListTree size={12} /> Tarea · {node.children.length} subtarea{node.children.length === 1 ? '' : 's'} · {node.children.filter(c => c.percent_done >= 100).length} de {node.children.length} completadas</>}
           </span>
           <span className="badge" style={{ background: isDone ? '#ecfdf5' : 'var(--bg-main)', color: isDone ? '#047857' : 'var(--text-muted)' }}>
             {isDone ? 'Concluida' : node.percent_done > 0 || node.real_start_date ? 'En proceso' : 'Sin iniciar'}
@@ -403,7 +403,12 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
       {/* Subtareas */}
       {!isMilestone && (
         <div className="card">
-          <div style={sectionTitle}>Subtareas</div>
+          <div style={{ ...sectionTitle, display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+            <span>Subtareas</span>
+            <span style={{ color: node.children.every(c => c.percent_done >= 100) ? '#059669' : 'var(--text-muted)', textTransform: 'none', letterSpacing: 0 }}>
+              {node.children.filter(c => c.percent_done >= 100).length} de {node.children.length} tareas completadas
+            </span>
+          </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             {node.children.map(child => {
               const childDone = child.percent_done >= 100;

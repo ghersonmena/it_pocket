@@ -729,7 +729,7 @@ export const ProjectTaskTree: React.FC<ProjectTaskTreeProps> = ({ session, proje
                   />
                 </div>
                 <span style={{ fontSize: '0.72rem', fontWeight: 700, color: isCompleted ? '#10b981' : 'var(--text-muted)' }}>
-                  {node.percent_done}% {hasChildren && `(${node.children.length} sub-tareas)`}
+                  {node.percent_done}% {hasChildren && `(${node.children.length} sub-tarea${node.children.length === 1 ? '' : 's'} · ${node.children.filter(c => c.percent_done >= 100).length} de ${node.children.length} tareas completadas)`}
                 </span>
               </div>
             </div>

@@ -8,6 +8,13 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.18',
+    date: '2026-12-22',
+    notes: [
+      'Las tareas con subtareas muestran cuántas están cerradas: "# de # tareas completadas", en el árbol del proyecto y en el detalle de la tarea'
+    ]
+  },
+  {
     version: '1.9.17',
     date: '2026-12-22',
     notes: [
