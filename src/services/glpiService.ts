@@ -142,8 +142,9 @@ export const PHYSICAL_TAG_FIELD = 'etiquetafisicafield';
 
 export interface SupplierContact { id: number; name: string; firstname: string; lastname: string; title: string; phone: string; phone2: string; mobile: string; email: string; comment: string }
 export interface SupplierAddress { address: string; town: string; state: string; postcode: string; country: string; comment: string }
-export interface SupplierWithContacts extends SupplierAddress { id: number; name: string; phone: string; email: string; website: string; contacts: SupplierContact[] }
-export interface SupplierForm extends SupplierAddress { name: string; phone: string; email: string; website: string }
+// active = "Activo" en GLPI: solo los activos se pueden poner como responsables de una tarea
+export interface SupplierWithContacts extends SupplierAddress { id: number; name: string; phone: string; email: string; website: string; active: boolean; contacts: SupplierContact[] }
+export interface SupplierForm extends SupplierAddress { name: string; phone: string; email: string; website: string; active?: boolean }
 export interface ContactForm { firstname: string; lastname: string; title: string; phone: string; phone2: string; mobile: string; email: string; comment: string }
 
 export class GLPIService {
@@ -1545,6 +1546,7 @@ export class GLPIService {
         phone: String(sp.phonenumber || ''),
         email: String(sp.email || ''),
         website: String(sp.website || ''),
+        active: Number(sp.is_active) === 1,
         address: String(sp.address || ''),
         town: String(sp.town || ''),
         state: String(sp.state || ''),
@@ -1591,7 +1593,9 @@ export class GLPIService {
 
   private static supplierInput = (f: SupplierForm) => ({
     name: f.name.trim(), phonenumber: f.phone.trim(), email: f.email.trim(), website: f.website.trim(),
-    address: f.address.trim(), town: f.town.trim(), state: f.state.trim(), postcode: f.postcode.trim(), country: f.country.trim(), comment: f.comment.trim()
+    address: f.address.trim(), town: f.town.trim(), state: f.state.trim(), postcode: f.postcode.trim(), country: f.country.trim(), comment: f.comment.trim(),
+    // GLPI deja inactivo al proveedor si no se manda (y así no aparece para asignar en tareas)
+    ...(f.active !== undefined ? { is_active: f.active ? 1 : 0 } : {})
   });
   private static contactInput = (f: ContactForm) => ({
     firstname: f.firstname.trim(), name: f.lastname.trim(), phone: f.phone.trim(), phone2: f.phone2.trim(),
@@ -1612,11 +1616,11 @@ export class GLPIService {
   static async createSupplier(session: GLPISession, form: SupplierForm): Promise<number> {
     if (session.isMock) {
       const id = Date.now();
-      MOCK_SUPPLIER_CONTACTS.push({ id, ...form, name: form.name.trim(), contacts: [] });
+      MOCK_SUPPLIER_CONTACTS.push({ id, ...form, name: form.name.trim(), active: form.active ?? true, contacts: [] });
       return id;
     }
     this.teamOptionsCache.delete(`${session.sessionToken}#Supplier`);
-    return this.postItem(session, 'Supplier', this.supplierInput(form), 'el proveedor');
+    return this.postItem(session, 'Supplier', this.supplierInput({ ...form, active: form.active ?? true }), 'el proveedor');
   }
 
   static async updateSupplier(session: GLPISession, id: number, form: SupplierForm): Promise<void> {
@@ -1625,6 +1629,7 @@ export class GLPIService {
       if (sp) Object.assign(sp, { ...form, name: form.name.trim() });
       return;
     }
+    this.teamOptionsCache.delete(`${session.sessionToken}#Supplier`);
     await this.putItem(session, 'Supplier', id, this.supplierInput(form), 'el proveedor');
   }
 
@@ -2262,8 +2267,8 @@ const MOCK_USERS: GLPIUserOption[] = [
 ];
 
 const MOCK_SUPPLIER_CONTACTS: SupplierWithContacts[] = [
-  { id: 1, name: 'Proveedor Redes SA', phone: '55 1234 5678', email: 'ventas@redes.example', website: '', address: 'Av. Reforma 100', town: 'Ciudad de México', state: 'CDMX', postcode: '06600', country: 'México', comment: '', contacts: [{ id: 1, name: 'Laura Méndez', firstname: 'Laura', lastname: 'Méndez', title: 'Ejecutiva de cuenta', phone: '55 8765 4321', phone2: '', mobile: '', email: 'laura@redes.example', comment: '' }] },
-  { id: 2, name: 'Soporte Externo MX', phone: '', email: '', website: '', address: '', town: '', state: '', postcode: '', country: '', comment: '', contacts: [] }
+  { id: 1, active: true, name: 'Proveedor Redes SA', phone: '55 1234 5678', email: 'ventas@redes.example', website: '', address: 'Av. Reforma 100', town: 'Ciudad de México', state: 'CDMX', postcode: '06600', country: 'México', comment: '', contacts: [{ id: 1, name: 'Laura Méndez', firstname: 'Laura', lastname: 'Méndez', title: 'Ejecutiva de cuenta', phone: '55 8765 4321', phone2: '', mobile: '', email: 'laura@redes.example', comment: '' }] },
+  { id: 2, active: false, name: 'Soporte Externo MX', phone: '', email: '', website: '', address: '', town: '', state: '', postcode: '', country: '', comment: '', contacts: [] }
 ];
 
 const MOCK_TEAM_OPTIONS: Record<string, GLPIUserOption[]> = {

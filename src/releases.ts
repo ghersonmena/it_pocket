@@ -8,6 +8,14 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.17',
+    date: '2026-12-22',
+    notes: [
+      'Proveedores: los que se creaban desde la app quedaban inactivos en GLPI y no aparecían para asignarlos en las tareas; ahora se crean activos',
+      'Interruptor "Activo" al editar un proveedor y etiqueta "Inactivo" en su tarjeta, para activarlos sin entrar a GLPI'
+    ]
+  },
+  {
     version: '1.9.16',
     date: '2026-12-22',
     notes: [

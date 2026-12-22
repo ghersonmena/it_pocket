@@ -10,7 +10,7 @@ type Editing =
   | { kind: 'supplier'; supplier?: SupplierWithContacts }
   | { kind: 'contact'; supplier: SupplierWithContacts; contact?: SupplierContact };
 
-const EMPTY_SUPPLIER: SupplierForm = { name: '', phone: '', email: '', website: '', address: '', town: '', state: '', postcode: '', country: '', comment: '' };
+const EMPTY_SUPPLIER = { name: '', phone: '', email: '', website: '', address: '', town: '', state: '', postcode: '', country: '', comment: '', active: '1' };
 const EMPTY_CONTACT: ContactForm = { firstname: '', lastname: '', title: '', phone: '', phone2: '', mobile: '', email: '', comment: '' };
 
 // Proveedores de GLPI con sus contactos: consultar, crear y editar
@@ -116,7 +116,14 @@ export const SuppliersScreen: React.FC<{ session: GLPISession }> = ({ session })
             <div key={s.id} className="card" style={{ marginBottom: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
                 <Truck size={18} color="var(--primary)" style={{ flexShrink: 0 }} />
-                <span style={{ flex: 1, minWidth: 0, fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-main)', overflowWrap: 'anywhere' }}>{s.name}</span>
+                <span style={{ flex: 1, minWidth: 0, fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-main)', overflowWrap: 'anywhere' }}>
+                  {s.name}
+                  {!s.active && (
+                    <span title="No aparece para asignar en tareas. Actívalo en Editar." style={{ marginLeft: '6px', fontSize: '0.62rem', fontWeight: 800, padding: '2px 6px', borderRadius: '6px', verticalAlign: 'middle', color: '#b45309', background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.4)' }}>
+                      Inactivo
+                    </span>
+                  )}
+                </span>
                 <button type="button" style={smallBtn} onClick={() => setEditing({ kind: 'supplier', supplier: s })} aria-label={`Editar ${s.name}`}>
                   <Pencil size={13} /> Editar
                 </button>
@@ -195,6 +202,7 @@ export const SuppliersScreen: React.FC<{ session: GLPISession }> = ({ session })
           subtitle={editing.supplier?.name}
           fields={[
             { key: 'name', label: 'Nombre', required: true, placeholder: 'Ej. HITECHS' },
+            { key: 'active', label: 'Activo', type: 'switch', placeholder: 'Solo los proveedores activos se pueden poner como responsables de una tarea.' },
             { key: 'phone', label: 'Teléfono', type: 'tel' },
             { key: 'email', label: 'Correo', type: 'email' },
             { key: 'website', label: 'Sitio web', placeholder: 'https://...' },
@@ -205,10 +213,10 @@ export const SuppliersScreen: React.FC<{ session: GLPISession }> = ({ session })
             { key: 'country', label: 'País' },
             { key: 'comment', label: 'Comentarios', type: 'textarea' }
           ]}
-          initial={editing.supplier ? (({ id: _id, contacts: _c, ...form }) => form)(editing.supplier) : EMPTY_SUPPLIER}
+          initial={editing.supplier ? (({ id: _id, contacts: _c, active, ...form }) => ({ ...form, active: active ? '1' : '0' }))(editing.supplier) : EMPTY_SUPPLIER}
           onClose={() => setEditing(null)}
           onSave={async values => {
-            const form = values as unknown as SupplierForm;
+            const form = { ...(values as unknown as SupplierForm), active: values.active === '1' };
             if (editing.supplier) {
               await GLPIService.updateSupplier(session, editing.supplier.id, form);
               await saved(`"${form.name.trim()}" se guardó en GLPI.`);
@@ -307,7 +315,25 @@ const FormSheet: React.FC<{
         {fields.map(f => (
           <div key={f.key} className="form-group">
             <label className="form-label" htmlFor={`fs-${f.key}`}>{f.label}{f.required ? ' *' : ''}</label>
-            {f.type === 'textarea' ? (
+            {f.type === 'switch' ? (
+              <button
+                type="button"
+                id={`fs-${f.key}`}
+                role="switch"
+                aria-checked={values[f.key] === '1'}
+                disabled={saving}
+                onClick={() => setValues(v => ({ ...v, [f.key]: v[f.key] === '1' ? '0' : '1' }))}
+                style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%', padding: '8px 10px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--bg-main)', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}
+              >
+                <span style={{ position: 'relative', width: '36px', height: '20px', flexShrink: 0, borderRadius: '999px', background: values[f.key] === '1' ? '#059669' : 'var(--border-color)', transition: 'background 0.15s' }}>
+                  <span style={{ position: 'absolute', top: '2px', left: values[f.key] === '1' ? '18px' : '2px', width: '16px', height: '16px', borderRadius: '50%', background: '#fff', transition: 'left 0.15s' }} />
+                </span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-main)' }}>{values[f.key] === '1' ? 'Sí' : 'No'}</span>
+                  {f.placeholder && <span style={{ display: 'block', fontSize: '0.7rem', color: 'var(--text-muted)' }}>{f.placeholder}</span>}
+                </span>
+              </button>
+            ) : f.type === 'textarea' ? (
               <textarea
                 id={`fs-${f.key}`}
                 className="form-input"
